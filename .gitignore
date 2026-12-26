@@ -1,3 +1,14 @@
 certs/
 *.p12
 logs/
+
+# Segredos
+*.jks
+*.key
+*.pem
+k8s/**/secret.yaml
+
+# Bases de dados H2 locais
+*.mv.db
+*.trace.db
+*.lock.db

@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airport-routes-config
+data:
+  # Os nomes correspondem aos ${...} de airportRoutes-service/demo/src/main/resources/application.properties
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://airport-routes-db:5432/airport_routes"
+  SPRING_DATASOURCE_DRIVER: "org.postgresql.Driver"
+  SPRING_RABBITMQ_HOST: "rabbitmq"
+  SPRING_RABBITMQ_PORT: "5671"
+  SPRING_RABBITMQ_SSL_ENABLED: "true"
+  SPRING_RABBITMQ_SSL_TRUST_STORE: "file:/etc/aisafe/tls/truststore.p12"
+  SPRING_RABBITMQ_SSL_TRUST_STORE_TYPE: "PKCS12"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4318/v1/traces"
+  SERVER_SSL_KEYSTORE: "file:/etc/aisafe/tls/keystore.p12"
+  SERVER_SSL_CLIENT_AUTH: "need"
+  AISAFE_TLS_TRUSTSTORE: "file:/etc/aisafe/tls/truststore.p12"
+  GRPC_SERVER_PORT: "9090"
+  GRPC_TLS_ENABLED: "true"
+  GRPC_TLS_CLIENT_AUTH: "REQUIRE"
+  AISAFE_SECURITY_MODE: "keycloak"
+  AISAFE_AUTH_ISSUER_URI: "https://keycloak:8443/realms/aisafe"
+  AISAFE_AUTH_AUDIENCE: "airport-routes-service"
+  # Dados para a demo; pôr a "false" fora dela
+  AISAFE_DEMO_SEED_ENABLED: "true"

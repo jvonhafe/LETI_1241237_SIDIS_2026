@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="JsonSchemaMappingsProjectConfiguration">
+    <state>
+      <map>
+        <entry key="Catalog Info Backstage">
+          <value>
+            <SchemaInfo>
+              <option name="name" value="Catalog Info Backstage" />
+              <option name="relativePathToSchema" value="https://www.schemastore.org/catalog-info.json" />
+              <option name="applicationDefined" value="true" />
+              <option name="patterns">
+                <list>
+                  <Item>
+                    <option name="path" value="airportRoutes-service/demo/Dockerfile/catalog-info.yaml" />
+                  </Item>
+                </list>
+              </option>
+            </SchemaInfo>
+          </value>
+        </entry>
+      </map>
+    </state>
+  </component>
+</project>

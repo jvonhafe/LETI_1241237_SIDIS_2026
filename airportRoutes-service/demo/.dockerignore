@@ -1,0 +1,12 @@
+# "**/" é necessário: sem ele, o padrão só se aplica à raiz e os .p12 de src/main/resources iam para a imagem
+target/
+data/
+logs/
+**/*.mv.db
+**/*.trace.db
+**/*.p12
+**/*.jks
+**/*.key
+**/*.pem
+.git/
+.idea/

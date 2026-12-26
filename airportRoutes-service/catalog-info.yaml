@@ -1,0 +1,20 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: airport-routes-service
+  annotations:
+    aisafe.isep/group: "G03"
+    aisafe.isep/variants: "R0,D1,F3,Q3"
+spec:
+  type: service
+  lifecycle: production
+  owner: group-03-aisafe
+  system: aisafe-flight-management
+  providesApis:
+    - airport-routes-rest-api
+    - airport-routes-grpc-api
+    - sfo-t2-amqp-replies
+  dependsOn:
+    - resource:default/airport-routes-db
+    - resource:default/rabbitmq-broker
+    - component:default/keycloak-auth

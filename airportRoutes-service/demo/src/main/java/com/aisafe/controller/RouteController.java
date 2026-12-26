@@ -1,6 +1,7 @@
 package com.aisafe.controller;
 
 import com.aisafe.application.usecase.*;
+import com.aisafe.config.AccessRules;
 import com.aisafe.model.IataCode;
 import com.aisafe.model.Route;
 import com.aisafe.model.RouteHistory;
@@ -14,7 +15,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/routes")
-@PreAuthorize("hasAnyRole('ADMIN', 'ATCC')")
+@PreAuthorize(AccessRules.READ_ROUTES)
 public class RouteController {
 
     private final CreateRouteUseCase createRouteUseCase;
@@ -55,6 +56,7 @@ public class RouteController {
     }
 
     // US110: Criar Rota (Command)
+    @PreAuthorize(AccessRules.CREATE_ROUTES)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Route createRoute(@RequestBody CreateRouteRequest request) {
@@ -88,7 +90,7 @@ public class RouteController {
     }
 
     // US112: Atualizar Rota (Command)
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'BACKOFFICE')")
+    @PreAuthorize(AccessRules.UPDATE_ROUTES)
     @PutMapping("/{id}")
     public Route updateRoute(@PathVariable Long id,
                              @RequestBody UpdateRouteRequest request) {
@@ -102,7 +104,7 @@ public class RouteController {
     }
 
     // US112: Desativar Rota (Command)
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'BACKOFFICE')")
+    @PreAuthorize(AccessRules.UPDATE_ROUTES)
     @PatchMapping("/{id}/deactivate")
     public Route deactivateRoute(@PathVariable Long id) {
         return deactivateRouteUseCase.execute(id);

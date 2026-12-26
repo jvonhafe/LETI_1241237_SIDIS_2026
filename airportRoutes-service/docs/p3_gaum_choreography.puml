@@ -1,0 +1,29 @@
+@startuml P3_GAUM_Choreography
+title Coreografia GAUM (WP1 b) - SÓ DESENHO, NÃO IMPLEMENTADO\nNomes de eventos e filas propostos, a alinhar com o grupo
+
+participant "flight-ops-service" as FO
+queue "RabbitMQ\naisafe.domain.exchange" as MQ
+participant "airport-routes-service\n(consumidor proposto)" as AR
+database "airport-routes-db" as DB
+participant "Outros serviços\ninteressados" as X
+
+FO -> FO : voo cancelado
+FO -> MQ : flight.cancelled\n(eventId, sagaId, flightReference)
+note right of FO : não sabe quem reage:\nnão há orquestrador
+
+par cada serviço reage por si
+    MQ -> AR : fila partilhada proposta:\nairport-routes.flight-cancelled
+    AR -> DB : eventId já processado?
+    alt novo e com reserva ativa
+        AR -> DB : SlotReservation.release()\n+ processed_messages (mesma transação)
+        AR -> MQ : slot.released (sagaId, airportIata, slotHourUtc)
+    else repetido, ou sem reserva
+        AR -> AR : não faz nada (idempotente)
+    end
+    note over AR : falha: DLQ própria, como no T2
+else
+    MQ -> X : flight.cancelled
+end
+
+MQ -> X : slot.released (a vaga pode ser reutilizada)
+@enduml

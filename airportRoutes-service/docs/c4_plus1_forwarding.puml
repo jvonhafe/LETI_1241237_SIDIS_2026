@@ -1,5 +1,5 @@
 @startuml C4_Plus1_CQRS_Sync
-title Vista +1 (Sequência) - Replicação Assíncrona CQRS entre Instâncias Isoladas
+title [HISTÓRICO P2] Vista +1 - Replicação CQRS entre instâncias com BD isoladas (no P3 a BD é partilhada, ver ADR 1)
 
 actor "Cliente / Postman" as Client
 participant "Instância 1 (:8091)\nRouteController" as Ctrl1

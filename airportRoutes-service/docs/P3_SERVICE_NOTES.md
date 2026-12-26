@@ -1,0 +1,206 @@
+# Notas do airport-routes-service para o relatório E5
+
+Texto para adaptar ao relatório (máx. 25 páginas). O que ainda não foi feito está na secção 10.
+
+## 1. Arquitetura
+
+O `airport-routes-service` gere aeroportos, rotas e slots de partida. No P3 passou a participar na saga SFO como passo **T2**: valida a rota e reserva um slot, ou liberta-o em compensação.
+
+- **Dados:** uma BD partilhada pelas réplicas; a reserva bloqueia a linha do aeroporto de partida ([ADR 1](adr/0001-bd-partilhada-e-lock-pessimista.md)).
+- **Saga:** comandos numa fila partilhada, com DLQ e idempotência ([ADR 3](adr/0003-fila-partilhada-dlq-idempotencia.md)).
+- **R0:** partidas dentro do curfew noturno são rejeitadas ([ADR 2](adr/0002-r0-night-curfew.md)).
+- **Segurança:** Keycloak, roles centralizadas, mTLS e auditoria ([ADR 4](adr/0004-seguranca-keycloak-mtls-auditoria.md)).
+- **Integração síncrona:** gRPC só de leitura ([ADR 5](adr/0005-grpc-interno.md)).
+- **Observabilidade:** métricas Prometheus, traces OTLP e logs JSON com `traceId` e `sagaId`.
+
+O T2 verifica, por esta ordem: rota existe → rota ativa → aeroportos operacionais → certificação → curfew → slots.
+
+Diagramas em `docs/`: `c4_level1_context`, `c4_level2_context`, `c4_level3_components`, `p3_t2_saga` e `p3_gaum_choreography` (só desenho).
+Para gerar as imagens em Windows: `java -jar plantuml.jar -charset UTF-8 -tpng docs/*.puml` (sem `-charset`, os acentos saem trocados; os C4 precisam também de Graphviz ou de `-Playout=smetana`).
+
+## 2. Parâmetros G = 3
+
+| Parâmetro | Valor | Onde se aplica |
+|---|---|---|
+| Variante R0 | Night Curfew | **Este serviço** |
+| Repetições | 2 | Orquestrador (`flight-ops`) |
+| Circuit breaker | 55% em 13 chamadas | Clientes deste serviço (`flight-ops`) |
+| Timeout | 950 ms | Clientes deste serviço (`flight-ops`) |
+| Turnaround | 33 min | Não usado neste serviço |
+| Snapshot | a cada 8 eventos | Não usado: este serviço não tem *event sourcing* |
+
+Variantes: R0, D1 (Blue-Green e Pact), F3, Q3. Extras de 4 alunos: HPA e gRPC.
+**A3 (breaking change API v3):** não há nada neste serviço; a API não tem versões. Confirmar com o grupo em que serviço se aplica.
+
+## 3. Q3 — Segurança e accountability
+
+A matriz de permissões está em [SECURITY.md](SECURITY.md#2-autorização). Cada pedido REST e gRPC, aceite ou recusado, fica na auditoria com utilizador, role, resultado e `traceId`.
+
+## 4. Q3 — Performance efficiency: objetivos
+
+Medido em 2026-12-26 num cluster k3s de um só nó, dentro do Docker Desktop, num portátil com 16 GB de RAM quase toda ocupada. **Os números são desse portátil, não de um ambiente de produção.**
+Carga: subida de 1 min até 120 pedidos REST por segundo e 3 min constante, mais 10 chamadas gRPC por segundo. As 2 réplicas iniciais estavam quentes e cada pod tem um limite de 0,5 CPU.
+
+| SLI | SLO proposto | Teste completo (4 min) | Último minuto, com 5 réplicas |
+|---|---|---|---|
+| Latência REST (GET), p95 | ≤ 300 ms | **920 ms ✗** | 111 ms ✓ |
+| Latência gRPC, p99 | ≤ 950 ms, o timeout do cliente | **4 972 ms ✗** | 15 ms ✓ |
+| Pedidos REST sem erro 5xx | ≥ 99,5% | 100% ✓ | 100% ✓ |
+
+A coluna do teste completo é medida no cliente e conta o tempo de espera; a do último minuto é medida no servidor. No servidor, o teste completo deu p95 de 452 ms no REST e p99 de 3,4 s no gRPC.
+
+| Outros SLI | SLO proposto | Medido |
+|---|---|---|
+| Processamento de mensagens RabbitMQ, p95 | ≤ 500 ms | 298 ms ✓, ao recuperar da F3 (inclui os eventos de domínio) |
+| Reservas acima da capacidade | 0 | 0 ✓: 30 comandos para 2 slots, 2 réplicas, PostgreSQL → 2 `APPROVED`, 28 `SLOT_UNAVAILABLE` |
+| Réplicas do HPA sob carga | 2 → até 5, com CPU > 60% | 2 → 4 → 5 ✓ |
+
+**Resultado no cliente:** 25 205 pedidos REST, 98,36% com sucesso. Houve 2 timeouts, e 412 pedidos não chegaram a ser enviados porque já havia 200 à espera. No gRPC, 2 400 chamadas, todas com sucesso.
+
+**Escalada do HPA**
+
+| Hora | CPU (% do *request*) | Réplicas | Prontas |
+|---|:-:|:-:|:-:|
+| 12:36:47 (início) | 10% | 2 | 2 |
+| 12:37:44 | 115% | 2 | 2 |
+| 12:38:03 | 115% | 4 | 2 |
+| 12:38:31 | 200% | 5 | 2 |
+| 12:39:01 | 188% | 5 | 4 |
+| 12:39:30 | 198% | 5 | 5 |
+| 12:40:55 (fim) | 42% | 5 | 5 |
+
+**Análise.** Com 5 réplicas quentes, os SLOs cumprem-se. Falham durante a escalada: as 2 réplicas iniciais ficaram no limite de CPU durante quase 2 minutos, porque o HPA demorou a reagir e cada pod levou cerca de 1 minuto a ficar pronto. As ligações à BD também esgotaram (até 156 pedidos à espera de uma).
+Melhorias possíveis, por testar: `minReplicas: 3`, limite de CPU mais alto (o arranque da JVM é o que mais consome) ou um alvo do HPA abaixo de 60%.
+
+Consultas Prometheus (no dashboard do Grafana, com janelas de 30 s):
+
+```promql
+# REST p95
+histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{application="airport-routes-service",method="GET"}[5m])))
+# gRPC p99
+histogram_quantile(0.99, sum by (le) (rate(grpc_server_seconds_bucket{application="airport-routes-service"}[5m])))
+# Listeners RabbitMQ p95 (inclui os eventos de domínio, não só o T2)
+histogram_quantile(0.95, sum by (le) (rate(spring_rabbit_listener_seconds_bucket{application="airport-routes-service"}[5m])))
+# Taxa de sucesso REST
+1 - sum(rate(http_server_requests_seconds_count{application="airport-routes-service",status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{application="airport-routes-service"}[5m]))
+```
+
+## 5. F3 — serviço indisponível durante 2 minutos
+
+Comportamento esperado: os comandos T2 acumulam-se na fila durável e são processados no regresso. As chamadas REST e gRPC falham, e o circuit breaker do `flight-ops` deve abrir. A saga só espera se o seu prazo for maior do que a falha.
+
+Medido em 2026-12-26 com `./t2.sh f3`, em `k8s/airport-routes/local/`: 0 réplicas durante 121 s, com um comando T2 por segundo, e depois 2 réplicas.
+
+| Medida | Resultado |
+|---|---|
+| Comandos enviados durante a falha | 120 |
+| Na fila `sfo.t2.reserve.commands` no fim da falha | 120 |
+| Respostas depois do regresso | 120 `APPROVED`, nenhuma perdida |
+| Última resposta | 65 s depois da ordem de repor, incluindo o arranque dos pods |
+| REST e gRPC, num período de 200 s que inclui a falha | cerca de 90% dos pedidos falharam (timeout ou ligação recusada) |
+
+A fila durável protege a saga; as chamadas síncronas não têm essa proteção. É por isso que o circuit breaker do `flight-ops` é necessário.
+O orquestrador foi simulado: falta repetir com o `flight-ops-service`, para ver o circuit breaker a abrir e as sagas a terminar.
+
+### D1 — troca Blue-Green sob carga
+
+Medido em 2026-12-26 com `./bluegreen.sh`: blue → green → blue (rollback), com 20 pedidos REST e 10 chamadas gRPC por segundo. As duas cores usavam a mesma imagem.
+
+| | Sem aquecimento | Com aquecimento |
+|---|:-:|:-:|
+| Pedidos REST com sucesso | 82,17% de 3 000 | **99,70% de 4 000** |
+| Chamadas gRPC com sucesso | 67,93% de 1 500 | **99,80% de 2 000** |
+| REST p95 | 6 355 ms | 141 ms |
+| gRPC p95 | 6 169 ms | 2 177 ms |
+
+O pod fica *ready* antes de estar rápido: uma JVM acabada de arrancar, com 0,5 CPU, não aguenta logo o tráfego todo. Por isso, cada cor recebe pedidos de aquecimento durante 45 s antes da troca (no primeiro teste, a própria blue também estava fria).
+**Não é uma troca sem falhas:** mesmo com aquecimento, falharam 12 pedidos REST e 4 gRPC, por timeout. Não foi apurado em que momento da troca ocorreram.
+
+## 6. Coreografia GAUM (WP1 b) — só desenho
+
+Diagrama: `p3_gaum_choreography.puml`. **Não está implementado.** Nomes de eventos e filas são propostas a alinhar com o grupo.
+
+Quando um voo é cancelado, o `flight-ops` publica `flight.cancelled` sem saber quem reage. Este serviço consome-o numa fila partilhada, liberta o slot e publica `slot.released`.
+Não há um coordenador, ao contrário da saga SFO: cada serviço conhece só os eventos. Em troca, o estado global é mais difícil de seguir, e por isso o `sagaId` tem de ir em todos os eventos.
+
+O que já existe e se reaproveita: `SlotReservation.release()`, que é idempotente, a tabela `processed_messages` e o padrão de DLQ. Falta a fila, o consumidor e o evento de saída.
+
+## 7. Testes automatizados
+
+`mvn -B test` em 2026-12-26: **105 testes, 0 falhas, 0 erros, 0 ignorados.**
+
+| Classe | Testes | O que cobre |
+|---|:-:|---|
+| `SfoT2UseCaseTest` | 9 | regras e idempotência do T2 |
+| `NightCurfewValidatorTest` | 5 | R0 |
+| `SfoT2ReplyPactProviderTest` | 3 | contrato D1, do lado do provider |
+| `DemoDataSeederTest` | 2 | seed idempotente e cada resultado do T2 |
+| `RbacSecurityTest` | 32 | permissões REST |
+| `KeycloakTokenValidationTest` | 6 | assinatura, issuer, audience, expiração |
+| `LegacySecurityModeTest` | 6 | permissões do P2 em modo legacy |
+| `AuditLoggingFilterTest` | 6 | auditoria REST |
+| `AirportRoutesGrpcTest` | 21 | RPCs, erros, permissões, auditoria e métricas gRPC |
+| `AirportRoutesProtoContractTest` | 2 | contrato `.proto` |
+| `GrpcMutualTlsTest` | 2 | mTLS no gRPC |
+| `RestMutualTlsTest` | 2 | mTLS no REST, com as variáveis do ConfigMap |
+| `ObservabilityTest` | 4 | Actuator, logs JSON, propagação do trace |
+| `TransportPropertiesTest` | 4 | TLS do RabbitMQ e do gRPC por variáveis de ambiente |
+| `DemoApplicationTests` | 1 | arranque do contexto |
+
+Os testes automáticos não usam RabbitMQ, PostgreSQL nem Keycloak reais. Isso foi verificado no cluster local (`k8s/airport-routes/local/`):
+
+| Verificação | Resultado |
+|---|---|
+| RabbitMQ na 5671 | ligações TLS 1.2 |
+| REST sem certificado de cliente | ligação recusada |
+| REST com certificado, sem token | 401 |
+| Token `ADMIN` do Keycloak | lê aeroportos e rotas, cria aeroportos (201) |
+| Tokens `FLIGHT_PLANNER` e `AUDITOR` | leem aeroportos e rotas; criar aeroporto dá 403 |
+| Token `SERVICE` | lê aeroportos; ler rotas e criar aeroporto dá 403 |
+
+**Erro encontrado só no cluster:** faltava `server.ssl.trust-store`. Com `SERVER_SSL_CLIENT_AUTH=need`, o REST recusava todos os clientes, mesmo com um certificado válido. Está corrigido, e o `RestMutualTlsTest` falha sem a correção.
+
+## 8. Mensagem para o colega do `flight-ops-service`
+
+> Olá! Para integrares com o airport-routes:
+>
+> **T2 por RabbitMQ** — exchange `aisafe.saga.exchange`, JSON:
+> - reservar: routing key `sfo.t2.reserve`, com `messageId`, `sagaId`, `flightReference`, `routeId`, `aircraftCategory` (ex.: `CAT_II`) e `departureTimeUtc`
+> - libertar: routing key `sfo.t2.release`, com `messageId`, `sagaId`, `flightReference` e `reason`
+> - respostas: fila `sfo.t2.replies`. O `status` é `APPROVED`, `REJECTED` ou `RELEASED`
+>
+> **Atenção:**
+> - Se repetires um comando, usa um **`messageId` novo e o mesmo `sagaId`**. Um `messageId` repetido é ignorado e não recebes resposta.
+> - As datas são ISO-8601 UTC com até 9 casas decimais. Há campos a `null`, por exemplo `destinationIata` no `T2_RELEASE`.
+> - O header `__TypeId__` tem o nome da minha classe. Declara o teu tipo no parâmetro do `@RabbitListener`.
+>
+> **Pact:** o contrato que tenho é provisório. És tu o consumidor? Se sim, gera o teu pact e diz-me onde o guardas.
+>
+> **gRPC:** o contrato é o `airport_routes.proto`, porta 9090. Envia `authorization: Bearer <token>` e, em K8s, um certificado de cliente da nossa CA.
+>
+> **Decisão a tomar:** a role `SERVICE` só pode chamar `CheckAirportOperational`. Precisas de `GetRouteDetails` com `SERVICE`?
+
+## 9. Pontos em aberto no código
+
+- **Fila `hello-queue`** (`HelloProducer`, `HelloConsumer`): resto do P1. Nenhum outro serviço a usa, por isso é seguro remover, mas implica mexer no `AirportController` e no `RabbitMQConfig`. Mantém-se por agora. Com o broker em baixo, criar um aeroporto grava na BD e mesmo assim devolve erro.
+- **OpenAPI:** gerado pelo springdoc em `/v3/api-docs`; o `v3` é a versão do OpenAPI, não da API. Não há um `openapi.yaml` no repositório.
+- **Readiness inclui o RabbitMQ:** com o broker em baixo, todos os pods saem do Service e as leituras REST também param.
+- **Duplicados em simultâneo:** dois comandos da mesma saga em paralelo com `messageId` diferentes dão uma só reserva, mas o segundo fica sem resposta.
+
+- **Primeiro arranque com a BD vazia:** se duas réplicas criarem as tabelas ao mesmo tempo (`ddl-auto=update`), aparecem avisos `Error executing DDL`. As tabelas ficam criadas e o serviço arranca. Em produção usar-se-iam migrações (Flyway).
+
+## 10. Pendências
+
+`[PENDENTE — execução real]`
+- Capturas do Grafana e do Jaeger
+- Pesquisa dos logs JSON no Loki, que não faz parte do ambiente local
+- Saga completa e F3 com o `flight-ops-service` real
+
+`[PENDENTE — grupo]`
+- Keycloak: realm, *audience mapper*, roles, emissor dos tokens `SERVICE`
+- CA comum e secret `airport-routes-tls` (os certificados e o realm do ambiente local são só de teste)
+- `<ORG>` da imagem em `k8s/airport-routes/deployment.yaml`
+- `SERVICE` pode ler rotas?
+- Consumidor e local oficial dos pacts
+- Onde se aplica a A3
+- Atualizar o `docs/SECURITY.md` da raiz, que ainda descreve o P2

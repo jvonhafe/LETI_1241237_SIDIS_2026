@@ -1,3 +1,5 @@
+> **Documento histórico do Assignment 2.** A arquitetura atual (P3) está no [README do serviço](../README.md) e nos [ADR](adr). Em particular, as instâncias já não têm BD separadas.
+
 # AISafe Flight Management System — Airport & Routes Service (Assignment 2)
 
 ## 1. Visão Geral da Arquitetura
@@ -56,3 +58,4 @@ No âmbito do **Assignment 2** de Sistemas Distribuídos, o microsserviço `airp
 ### Passo 1: Iniciar o Message Broker (RabbitMQ)
 ```bash
 docker run -d --name aisafe-rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3-management
+```

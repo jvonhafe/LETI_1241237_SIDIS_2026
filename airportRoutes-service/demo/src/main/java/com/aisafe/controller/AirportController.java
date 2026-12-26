@@ -4,6 +4,7 @@ import com.aisafe.application.dto.RegisterAirportUseCase;
 import com.aisafe.application.dto.RegisterDetailedAirportUseCase;
 import com.aisafe.application.dto.UpdateAirportDetailsUseCase;
 import com.aisafe.application.dto.UpdateAirportStatusUseCase;
+import com.aisafe.config.AccessRules;
 import com.aisafe.messaging.HelloProducer;
 import com.aisafe.model.Airport;
 import com.aisafe.model.BusiestAirportDto;
@@ -27,7 +28,7 @@ import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
 
 @RestController
 @RequestMapping("/api/airports")
-@PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'BACKOFFICE', 'SERVICE')")
+@PreAuthorize(AccessRules.READ_AIRPORTS)
 public class AirportController {
 
     @Autowired
@@ -52,7 +53,7 @@ public class AirportController {
     private AirportReadRepository airportReadRepository;
 
     // US106: Registar (Command)
-    @PreAuthorize("hasAnyRole('ADMIN', 'BACKOFFICE')")
+    @PreAuthorize(AccessRules.WRITE_AIRPORTS)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Airport createAirport(@RequestBody Airport airport) {
@@ -62,7 +63,7 @@ public class AirportController {
     }
 
     // US207: Registar Aeroporto Detalhado (Command)
-    @PreAuthorize("hasAnyRole('ADMIN', 'BACKOFFICE')")
+    @PreAuthorize(AccessRules.WRITE_AIRPORTS)
     @PostMapping("/detailed")
     @ResponseStatus(HttpStatus.CREATED)
     public Airport createDetailedAirport(@RequestBody RegisterDetailedAirportUseCase.DetailedAirportDto request) {
@@ -96,14 +97,14 @@ public class AirportController {
     }
 
     // US109: Atualizar Estado (Command)
-    @PreAuthorize("hasAnyRole('ADMIN', 'BACKOFFICE')")
+    @PreAuthorize(AccessRules.WRITE_AIRPORTS)
     @PatchMapping("/{iata}/status")
     public Airport updateAirportStatus(@PathVariable String iata, @RequestParam String status) {
         return updateAirportStatusUseCase.execute(iata, status);
     }
 
     // US208: Atualizar Detalhes do Aeroporto (Command)
-    @PreAuthorize("hasAnyRole('ADMIN', 'BACKOFFICE')")
+    @PreAuthorize(AccessRules.WRITE_AIRPORTS)
     @PatchMapping("/{iata}/details")
     public Airport updateAirportDetails(
             @PathVariable String iata,
@@ -112,7 +113,7 @@ public class AirportController {
     }
 
     // US210: Estatísticas dos Aeroportos mais movimentados
-    @PreAuthorize("hasAnyRole('ADMIN', 'BACKOFFICE')")
+    @PreAuthorize(AccessRules.READ_AIRPORT_STATISTICS)
     @GetMapping("/statistics/busiest")
     public List<BusiestAirportDto> getBusiestAirports(
             @RequestParam(defaultValue = "5") int limit) {

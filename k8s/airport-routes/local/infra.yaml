@@ -1,0 +1,118 @@
+# Infraestrutura só para testes locais: dados em emptyDir, uma réplica de cada. Não usar em produção.
+apiVersion: v1
+kind: Service
+metadata: {name: airport-routes-db}
+spec:
+  selector: {app: airport-routes-db}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: airport-routes-db}
+spec:
+  selector: {matchLabels: {app: airport-routes-db}}
+  template:
+    metadata: {labels: {app: airport-routes-db}}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: postgres
+          image: postgres:17.12-alpine
+          env:
+            - {name: POSTGRES_DB, value: airport_routes}
+            - name: POSTGRES_USER
+              valueFrom: {secretKeyRef: {name: airport-routes-secret, key: SPRING_DATASOURCE_USERNAME}}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: airport-routes-secret, key: SPRING_DATASOURCE_PASSWORD}}
+          readinessProbe:
+            exec: {command: [sh, -c, 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']}
+            periodSeconds: 3
+          resources: {limits: {memory: 256Mi}}
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+      volumes: [{name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rabbitmq-config}
+data:
+  20-tls.conf: |
+    listeners.tcp = none
+    listeners.ssl.default = 5671
+    ssl_options.cacertfile = /etc/rabbitmq/tls/ca.crt
+    ssl_options.certfile = /etc/rabbitmq/tls/tls.crt
+    ssl_options.keyfile = /etc/rabbitmq/tls/tls.key
+    ssl_options.verify = verify_none
+    ssl_options.fail_if_no_peer_cert = false
+    prometheus.return_per_object_metrics = true
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rabbitmq}
+spec:
+  type: NodePort
+  selector: {app: rabbitmq}
+  ports:
+    - {name: amqps, port: 5671}
+    - {name: metrics, port: 15692}
+    - {name: ui, port: 15672, nodePort: 31672}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: rabbitmq}
+spec:
+  selector: {matchLabels: {app: rabbitmq}}
+  template:
+    metadata: {labels: {app: rabbitmq}}
+    spec:
+      enableServiceLinks: false
+      hostname: rabbitmq
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4.4.2-management-alpine
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: {secretKeyRef: {name: airport-routes-secret, key: SPRING_RABBITMQ_USERNAME}}
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: {secretKeyRef: {name: airport-routes-secret, key: SPRING_RABBITMQ_PASSWORD}}
+          readinessProbe: {tcpSocket: {port: 5671}, periodSeconds: 3}
+          resources: {limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/rabbitmq/conf.d/20-tls.conf, subPath: 20-tls.conf}
+            - {name: tls, mountPath: /etc/rabbitmq/tls}
+      volumes:
+        - {name: config, configMap: {name: rabbitmq-config}}
+        - {name: tls, secret: {secretName: rabbitmq-tls}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak}
+spec:
+  selector: {app: keycloak}
+  ports: [{port: 8443}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: keycloak}
+spec:
+  selector: {matchLabels: {app: keycloak}}
+  template:
+    metadata: {labels: {app: keycloak}}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.4
+          args: [start-dev, --import-realm]
+          env:
+            - {name: KC_HOSTNAME, value: "https://keycloak:8443"}
+            - {name: KC_HTTPS_CERTIFICATE_FILE, value: /etc/keycloak/tls/tls.crt}
+            - {name: KC_HTTPS_CERTIFICATE_KEY_FILE, value: /etc/keycloak/tls/tls.key}
+            - {name: JAVA_OPTS_KC_HEAP, value: "-Xms128m -Xmx384m"}
+          readinessProbe: {tcpSocket: {port: 8443}, periodSeconds: 3}
+          resources: {limits: {memory: 896Mi}}
+          volumeMounts:
+            - {name: tls, mountPath: /etc/keycloak/tls}
+            - {name: realm, mountPath: /opt/keycloak/data/import}
+      volumes:
+        - {name: tls, secret: {secretName: keycloak-tls}}
+        - {name: realm, secret: {secretName: keycloak-realm}}

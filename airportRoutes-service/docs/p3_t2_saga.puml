@@ -1,0 +1,51 @@
+@startuml P3_T2_Saga
+title Saga SFO - passo T2 no airport-routes-service
+
+participant "flight-ops\n(orquestrador)" as FO
+queue "RabbitMQ\naisafe.saga.exchange" as MQ
+participant "SfoSagaCommandConsumer\n(uma das réplicas)" as C
+participant "SfoT2UseCase\n(uma transação)" as T2
+database "BD partilhada" as DB
+
+== Reservar ==
+FO -> MQ : sfo.t2.reserve (messageId, sagaId, routeId, ...)
+MQ -> C : sfo.t2.reserve.commands
+alt payload inválido ou exceção
+    C --> MQ : sfo.t2.commands.dlq (sem repetição)
+else payload válido
+    C -> T2 : reserveRouteAndSlot
+    T2 -> DB : messageId já em processed_messages?
+    alt messageId repetido
+        T2 --> C : vazio
+        note right of C : ignorado, sem resposta
+    else sagaId já tem reserva ativa
+        T2 --> C : APPROVED, com o slot existente
+    else sagaId já compensado
+        T2 --> C : REJECTED + SAGA_ALREADY_COMPENSATED
+    else novo
+        T2 -> DB : rota existe e está ativa?
+        T2 -> DB : SELECT aeroporto de partida FOR UPDATE
+        note right of DB : PESSIMISTIC_WRITE: as reservas\ndo mesmo aeroporto vão uma a uma
+        T2 -> T2 : operacional? certificado?\nfora do curfew (R0)?
+        T2 -> DB : slots RESERVED nessa hora < capacidade?
+        alt tudo válido
+            T2 -> DB : INSERT slot_reservations, processed_messages
+            T2 --> C : APPROVED
+        else regra violada
+            T2 -> DB : INSERT processed_messages
+            T2 --> C : REJECTED + reasonCode
+        end
+    end
+    C -> MQ : sfo.t2.reply, exceto se repetido
+    MQ -> FO : sfo.t2.replies
+end
+
+== Compensar ==
+FO -> MQ : sfo.t2.release (messageId novo, mesmo sagaId)
+MQ -> C : sfo.t2.release.commands
+C -> T2 : releaseSlot
+T2 -> DB : reserva passa a RELEASED (se existir)
+T2 --> C : RELEASED
+C -> MQ : sfo.t2.reply
+MQ -> FO : sfo.t2.replies
+@enduml

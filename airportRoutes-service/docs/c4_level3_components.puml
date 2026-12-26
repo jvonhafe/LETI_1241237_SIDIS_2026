@@ -1,40 +1,45 @@
 @startuml C4_Level3_Components
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
 
-title Diagrama de Componentes (Nível 3) - Airport & Routes Service (CQRS)
+title Nível 3 (Componentes) - airport-routes-service no P3
 
-Container_Boundary(service, "Airport & Routes Service (Instância :8091 ou :8092)") {
+Container_Boundary(service, "airport-routes-service") {
+    Component(sec, "SecurityConfig, AuditLoggingFilter", "Spring Security", "Valida o JWT e audita os pedidos REST.")
+    Component(grpcsec, "GrpcSecurityInterceptor", "gRPC ServerInterceptor", "O mesmo para o gRPC, com o mesmo JwtDecoder.")
+    Component(rules, "AccessRules", "@PreAuthorize", "Permissões por role, comuns ao REST e ao gRPC.")
 
-    Component(controllers, "REST Controllers", "AirportController, RouteController", "Endpoints externos HTTPS/REST protegidos por JWT e RBAC.")
+    Component(rest, "AirportController, RouteController", "Spring MVC", "API REST.")
+    Component(grpc, "AirportRoutesGrpcEndpoint", "Spring gRPC", "GetRouteDetails e CheckAirportOperational.")
+    Component(sagac, "SfoSagaCommandConsumer", "@RabbitListener", "Recebe comandos T2 e publica a resposta. sagaId nos logs.")
 
-    Component(cmd_uc, "Command Use Cases", "CreateRoute, UpdateRoute, DeactivateRoute, RegisterAirport, UpdateAirportStatus/Details", "Valida regras de negócio, persiste no Write Model e dispara eventos.")
-    Component(qry_uc, "Query Use Cases", "GetRouteById, SearchRoute, GetRoutesFromAirport, GetActiveRoutesSorted", "Executa consultas rápidas sem joins sobre o Read Model.")
+    Component(cmd, "Casos de uso de escrita", "CQRS", "Rotas e aeroportos.")
+    Component(qry, "Casos de uso de leitura", "CQRS", "Consultas aos read models.")
+    Component(t2, "SfoT2UseCase", "@Transactional", "Valida a rota e reserva ou liberta o slot.")
+    Component(r0, "NightCurfewValidator", "R0", "[início, fim) na hora local do aeroporto.")
 
-    Component(write_repo, "Write Repositories", "AirportRepository, RouteRepository, RouteHistoryRepository", "Acesso JPA ao modelo normalizado de escrita.")
-    Component(read_repo, "Read Repositories", "AirportReadRepository, RouteReadRepository", "Acesso JPA às projeções desnormalizadas de leitura.")
-
-    Component(publisher, "DomainEventPublisher", "Spring AMQP RabbitTemplate", "Envia AirportDomainEvent e RouteDomainEvent para o exchange.")
-    Component(consumer, "DomainEventConsumer", "@RabbitListener / @RabbitHandler", "Consome eventos da fila exclusiva da instância com controlo de idempotência.")
+    Component(events, "DomainEventPublisher, DomainEventConsumer", "Spring AMQP", "Eventos de domínio e atualização dos read models.")
+    Component(repo, "Repositórios", "Spring Data JPA", "PESSIMISTIC_WRITE no aeroporto de partida.")
 }
 
-ContainerDb(db, "Base de Dados Dedicada da Instância", "H2 (airport_routes_<port>)", "Tabelas Write (airports, routes, route_history) e Read (airport_read_model, route_read_model).")
-ContainerQueue(broker, "RabbitMQ Broker", "aisafe.domain.exchange", "Fila durável: airport-routes.sync.<port>")
+ContainerDb(db, "airport-routes-db", "PostgreSQL / H2", "airports, route, slot_reservations, processed_messages, read models")
+ContainerQueue(mq, "RabbitMQ", "AMQP", "sfo.t2.*, DLQ e eventos de domínio")
 
-Rel(controllers, cmd_uc, "Invoca comandos (POST, PUT, PATCH)")
-Rel(controllers, qry_uc, "Invoca consultas (GET)")
-
-Rel(cmd_uc, write_repo, "Persiste estado de domínio")
-Rel(cmd_uc, publisher, "Publica evento após persistência")
-
-Rel(qry_uc, read_repo, "Consulta projeções desnormalizadas")
-
-Rel(publisher, broker, "Publica mensagem JSON", "AMQP")
-Rel(broker, consumer, "Entrega eventos (route.#, airport.#)", "AMQP")
-
-Rel(consumer, read_repo, "Atualiza Read Model (Upsert idempotente)")
-Rel(consumer, write_repo, "Sincroniza agregado local de suporte entre instâncias")
-
-Rel(write_repo, db, "SQL Write", "JDBC")
-Rel(read_repo, db, "SQL Read", "JDBC")
-
+Rel(sec, rest, "Pedido autenticado")
+Rel(grpcsec, grpc, "Chamada autenticada")
+Rel(rest, rules, "Aplica")
+Rel(grpc, rules, "Aplica")
+Rel(rest, cmd, "POST, PUT, PATCH")
+Rel(rest, qry, "GET")
+Rel(grpc, repo, "Lê")
+Rel(mq, sagac, "Comandos T2")
+Rel(sagac, t2, "Executa")
+Rel(sagac, mq, "Resposta T2")
+Rel(t2, r0, "Verifica o curfew")
+Rel(t2, repo, "Bloqueia, conta e reserva")
+Rel(cmd, repo, "Grava")
+Rel(cmd, events, "Publica")
+Rel(qry, repo, "Lê os read models")
+Rel(events, mq, "Eventos de domínio")
+Rel(events, repo, "Atualiza os read models")
+Rel(repo, db, "SQL", "JDBC")
 @enduml

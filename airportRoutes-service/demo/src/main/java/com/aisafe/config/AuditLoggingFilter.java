@@ -53,10 +53,7 @@ public class AuditLoggingFilter extends OncePerRequestFilter {
             String role = "-";
             if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
                 actor = auth.getName();
-                role = auth.getAuthorities().stream()
-                        .map(GrantedAuthority::getAuthority).filter(Objects::nonNull)
-                        .filter(a -> a.startsWith("ROLE_"))
-                        .collect(Collectors.joining(","));
+                role = roles(auth);
             }
             long ms = (System.nanoTime() - start) / 1_000_000;
             AUDIT.info("service={} action=HTTP actor={} role={} method={} path={} status={} outcome={} ip={} durationMs={}",
@@ -73,8 +70,15 @@ public class AuditLoggingFilter extends OncePerRequestFilter {
         return "SUCCESS";
     }
 
+    static String roles(Authentication auth) {
+        return auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority).filter(Objects::nonNull)
+                .filter(a -> a.startsWith("ROLE_"))
+                .collect(Collectors.joining(","));
+    }
+
     /** Evita log injection: remove quebras de linha e aspas de valores controlados pelo cliente. */
-    private static String sanitize(String v) {
+    static String sanitize(String v) {
         if (v == null || v.isEmpty()) return "-";
         String s = v.replaceAll("[\\r\\n\"]", "_");
         return s.length() > 200 ? s.substring(0, 200) : s;
