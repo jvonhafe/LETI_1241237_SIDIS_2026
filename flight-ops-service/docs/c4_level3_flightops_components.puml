@@ -1,34 +1,36 @@
 @startuml c4_level3_flightops_components
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
 
-title "C4 Level 3: Component Diagram - Flight Operations Service (CQRS)"
+title "C4 Level 3: Component Diagram - Flight Operations Service (CQRS + Sagas + OAuth2)"
 
 Container_Boundary(flight_ops_service, "Flight Operations Service (:8083 / :8085)") {
-    Component(security_filter, "JwtAuthenticationFilter", "Spring Security", "Valida JWT e aplica RBAC.")
-    Component(flight_controller, "ScheduledFlightController", "Spring REST Controller", "Expõe endpoints de comandos (POST/PUT/DELETE) e consultas (GET).")
-    Component(use_cases, "Flight Use Cases", "Application Layer", "Executa escrita, publica eventos e consulta leitura local.")
-    Component(rabbit_config, "RabbitMQConfig", "Spring @Configuration", "Configura FanoutExchange (flight.events.exchange) e fila exclusiva UUID.")
-    Component(event_listener, "FlightEventListener", "Spring @RabbitListener", "Consome FlightEvent e atualiza o Read Model local.")
-    Component(rest_config, "RestTemplateConfig", "Spring @Configuration", "Cliente HTTP para agregação P2P com JWT.")
-    Component(write_repo, "ScheduledFlightRepository", "Spring Data JPA", "Persistência do Write Model.")
+    Component(security_config, "OAuth2 Resource Server", "Spring Security", "Valida JWT RS256 (Keycloak) e aplica RBAC (@PreAuthorize).")
+    Component(flight_controller, "ScheduledFlightController", "Spring REST Controller", "Expõe endpoints v1 e v3 (POST /api/v3/flights -> 202 Accepted, GET).")
+    Component(use_cases, "Flight & Saga Use Cases", "Application Layer", "Executa escrita, inicia sagas (OPS_PENDING_ROUTE_SLOT), publica eventos e consulta leitura local.")
+    Component(rabbit_config, "RabbitMQConfig", "Spring @Configuration", "Declara FanoutExchange (flight.events.exchange) e TopicExchange (aisafe.saga.exchange).")
+    Component(event_listener, "FlightEventListener", "Spring @RabbitListener", "Consome FlightEvent/eventos de saga e atualiza o estado local.")
+    Component(rest_config, "RestTemplateConfig", "Spring @Configuration", "Cliente HTTP para agregação P2P com propagação de JWT.")
+    Component(metrics, "Actuator / Prometheus", "Micrometer (:18083)", "Expõe sfo_sagas_started_total, completed e compensated.")
+    Component(write_repo, "ScheduledFlightRepository", "Spring Data JPA", "Persistência do Write Model e estado da saga.")
     Component(read_repo, "FlightReadModelRepository", "Spring Data JPA", "Persistência do Read Model local.")
 }
 
 Person(admin, "Cliente (Admin/ATCC)", "Inicia o pedido")
-Container(rabbitmq, "RabbitMQ Broker", "AMQP", "FanoutExchange + Filas UUID")
-Container(aircraft_service, "Aircraft Service", "Microsserviço", "Alvo P2P")
-Container(airport_routes, "Airports & Routes Service", "Microsserviço", "Alvo P2P")
+Container(rabbitmq, "RabbitMQ Broker", "AMQP", "FanoutExchange (CQRS) + TopicExchange (Sagas)")
+Container(aircraft_service, "Aircraft Service (:8081)", "Microsserviço", "Alvo P2P")
+Container(airport_routes, "Airports & Routes Service (:8091)", "Microsserviço", "Alvo P2P / Consumidor Saga")
 ContainerDb(db, "Flight Ops H2 DB", "H2 In-Memory", "Base de dados isolada da instância")
 
-Rel(admin, security_filter, "Pedidos REST", "HTTPS/JWT")
-Rel(security_filter, flight_controller, "Pedido autenticado")
+Rel(admin, security_config, "Pedidos REST", "HTTPS/Bearer JWT")
+Rel(security_config, flight_controller, "Pedido autenticado")
 Rel(flight_controller, use_cases, "Comandos e consultas")
 Rel(use_cases, write_repo, "Grava/Atualiza/Apaga")
 Rel(use_cases, read_repo, "Atualiza/Lê Read Model")
-Rel(use_cases, rabbitmq, "Publica FlightEvent", "AMQP")
-Rel(rabbitmq, event_listener, "Entrega FlightEvent", "AMQP")
+Rel(use_cases, metrics, "Incrementa contadores de saga")
+Rel(use_cases, rabbitmq, "Publica FlightEvent / SagaEvent", "AMQP")
+Rel(rabbitmq, event_listener, "Entrega eventos", "AMQP")
 Rel(event_listener, read_repo, "Sincroniza Read Model")
-Rel(rabbit_config, rabbitmq, "Declara Exchange e Queue")
+Rel(rabbit_config, rabbitmq, "Declara Exchanges e Queues")
 Rel(use_cases, rest_config, "Agregação externa")
 Rel(rest_config, aircraft_service, "Consulta frota", "HTTPS/JWT")
 Rel(rest_config, airport_routes, "Consulta rotas", "HTTPS/JWT")

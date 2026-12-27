@@ -1,31 +1,35 @@
 @startuml c4_level2_flightops_container
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
 
-title "C4 Level 2: Container Diagram - Flight Operations Service (CQRS + RabbitMQ)"
+title "C4 Level 2: Container Diagram - Flight Operations Service (CQRS + Sagas + Keycloak)"
 
 Person(admin, "Operador ATCC / Admin", "Agenda, cancela e monitoriza operações de voo.")
 
 System_Boundary(aisafe, "AISafe Distributed System") {
-    Container(flight_ops_a, "Flight Ops Service (:8083)", "Java, Spring Boot", "Expõe API REST, publica/consome FlightEvents e agrega dados externos.")
-    ContainerDb(flight_db_a, "Flight Ops DB (:8083)", "H2 In-Memory", "Base de dados isolada (Write & Read Models) da instância 8083.")
+    Container(keycloak, "Keycloak IdP (:8080)", "OAuth2 / OIDC", "Realm 'aisafe'. Emite tokens JWT assinados com RS256.")
+
+    Container(flight_ops_a, "Flight Ops Service (:8083)", "Java, Spring Boot", "API REST v1/v3, OAuth2 Resource Server, inicia sagas, publica/consome eventos. Actuator (:18083).")
+    ContainerDb(flight_db_a, "Flight Ops DB (:8083)", "H2 In-Memory", "Base de dados isolada (Write & Read Models + Sagas) da instância 8083.")
 
     Container(flight_ops_b, "Flight Ops Service (:8085)", "Java, Spring Boot", "Segunda instância com Write/Read Models locais sincronizados via RabbitMQ.")
-    ContainerDb(flight_db_b, "Flight Ops DB (:8085)", "H2 In-Memory", "Base de dados isolada (Write & Read Models) da instância 8085.")
+    ContainerDb(flight_db_b, "Flight Ops DB (:8085)", "H2 In-Memory", "Base de dados isolada da instância 8085.")
 
-    Container(rabbitmq, "RabbitMQ Broker", "AMQP :5672", "FanoutExchange (flight.events.exchange) e filas exclusivas por instância.")
+    Container(rabbitmq, "RabbitMQ Broker", "AMQP :5672", "FanoutExchange (flight.events.exchange) para CQRS e TopicExchange (aisafe.saga.exchange) para Sagas.")
 
     Container(aircraft_service, "Aircraft & Maintenance Service", "Java, Spring Boot (:8081)", "Fornece dados operacionais da frota. Requer JWT válido.")
-    Container(airport_routes_service, "Airports & Routes Service", "Java, Spring Boot (:8082)", "Fornece catálogo de rotas e aeroportos. Requer JWT válido.")
+    Container(airport_routes_service, "Airports & Routes Service", "Java, Spring Boot (:8091)", "Fornece catálogo de rotas/slots e participa nas sagas. Requer JWT válido.")
 }
 
-Rel(admin, flight_ops_a, "Gere e consulta voos", "HTTPS/REST + JWT")
-Rel(admin, flight_ops_b, "Gere e consulta voos", "HTTPS/REST + JWT")
+Rel(admin, keycloak, "Autentica e obtém token JWT", "HTTP/OIDC")
+Rel(admin, flight_ops_a, "Gere e consulta voos (v1/v3)", "HTTPS/REST + Bearer JWT")
+Rel(admin, flight_ops_b, "Gere e consulta voos (v1/v3)", "HTTPS/REST + Bearer JWT")
 
 Rel(flight_ops_a, flight_db_a, "Lê e escreve", "JDBC")
 Rel(flight_ops_b, flight_db_b, "Lê e escreve", "JDBC")
 
-Rel(flight_ops_a, rabbitmq, "Publica e consome FlightEvent", "AMQP")
-Rel(flight_ops_b, rabbitmq, "Publica e consome FlightEvent", "AMQP")
+Rel(flight_ops_a, rabbitmq, "Publica/consome FlightEvent e eventos Saga", "AMQP")
+Rel(flight_ops_b, rabbitmq, "Publica/consome FlightEvent e eventos Saga", "AMQP")
+Rel(airport_routes_service, rabbitmq, "Consome/publica eventos Saga (aisafe.saga.exchange)", "AMQP")
 
 Rel(flight_ops_a, aircraft_service, "Valida aeronave e agrega detalhes", "HTTPS/REST + JWT", $tags="sync")
 Rel(flight_ops_a, airport_routes_service, "Valida rota e aeroportos", "HTTPS/REST + JWT", $tags="sync")

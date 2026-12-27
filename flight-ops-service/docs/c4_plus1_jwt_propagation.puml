@@ -1,32 +1,34 @@
 @startuml c4_plus1_jwt_propagation
 !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Dynamic.puml
 
-title "C4 Dynamic Diagram: CQRS Local Read, P2P Aggregation & JWT Propagation"
+title "C4 Dynamic Diagram: OAuth2 JWT (Keycloak), Saga Initiation & P2P Aggregation"
 
-Person(admin, "Operador ATCC / Cliente")
+Person(admin, "Operador ATCC / Admin")
+Container(keycloak, "Keycloak (:8080)", "IdP OAuth2 / OIDC", "Realm aisafe (RS256)")
 
 Container_Boundary(flight_ops, "Flight Operations Service (:8083 / :8085)") {
-    Component(filter, "JwtAuthenticationFilter", "Filtro de Segurança")
-    Component(controller, "ScheduledFlightController", "Controlador REST")
+    Component(security, "OAuth2 Resource Server", "Validação JWT RS256 & RBAC")
+    Component(controller, "ScheduledFlightController", "Controlador REST (v1 / v3)")
     Component(readRepo, "FlightReadModelRepository", "CQRS Read Model")
     Component(restTemplate, "RestTemplate", "Cliente HTTP P2P")
 }
 
-Container(aircraft, "Aircraft Service (8081)", "Microsserviço", "Requer JWT")
-Container(routes, "Airports & Routes (8082)", "Microsserviço", "Requer JWT")
+Container(aircraft, "Aircraft Service (:8081)", "Microsserviço", "Requer JWT")
+Container(routes, "Airports & Routes (:8091)", "Microsserviço", "Requer JWT")
 
-Rel_R(admin, filter, "1. Pedido REST (Bearer JWT)")
-Rel_D(filter, controller, "2. Valida JWT e RBAC")
-Rel_D(controller, readRepo, "3. Lê dados sincronizados no Read Model local")
-Rel_D(controller, restTemplate, "4. Inicia agregação externa P2P")
+Rel_R(admin, keycloak, "1. Obtém Access Token (JWT RS256)")
+Rel_D(admin, security, "2. Pedido REST (Authorization: Bearer JWT)")
+Rel_D(security, controller, "3. Valida assinatura RS256 e role ADMIN/ATCC")
+Rel_D(controller, readRepo, "4. Lê dados sincronizados no Read Model local")
+Rel_D(controller, restTemplate, "5. Inicia agregação externa P2P")
 
-Rel_R(restTemplate, aircraft, "5. Pede aeronave (envia JWT)")
-Rel_L(aircraft, restTemplate, "6. Devolve dados da aeronave")
+Rel_R(restTemplate, aircraft, "6. Pede aeronave (propaga JWT)")
+Rel_L(aircraft, restTemplate, "7. Devolve dados da aeronave")
 
-Rel_R(restTemplate, routes, "7. Pede rota (envia JWT)")
-Rel_L(routes, restTemplate, "8. Devolve dados da rota")
+Rel_R(restTemplate, routes, "8. Pede rota (propaga JWT)")
+Rel_L(routes, restTemplate, "9. Devolve dados da rota")
 
-Rel_U(restTemplate, controller, "9. Junta dados no DTO")
-Rel_U(controller, admin, "10. Devolve resposta (200 OK)")
+Rel_U(restTemplate, controller, "10. Junta dados no DTO")
+Rel_U(controller, admin, "11. Devolve resposta (200 OK / 202 Accepted)")
 
 @enduml
