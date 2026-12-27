@@ -100,7 +100,7 @@ Medido em 2026-12-26 com `./t2.sh f3`, em `k8s/airport-routes/local/`: 0 réplic
 | REST e gRPC, num período de 200 s que inclui a falha | cerca de 90% dos pedidos falharam (timeout ou ligação recusada) |
 
 A fila durável protege a saga; as chamadas síncronas não têm essa proteção. É por isso que o circuit breaker do `flight-ops` é necessário.
-O orquestrador foi simulado: falta repetir com o `flight-ops-service`, para ver o circuit breaker a abrir e as sagas a terminar.
+O orquestrador foi simulado: falta repetir a F3 com o `flight-ops-service`, para ver o circuit breaker a abrir e as sagas a terminar.
 
 ### D1 — troca Blue-Green sob carga
 
@@ -174,15 +174,23 @@ O contrato completo dos comandos e respostas está no [README](../README.md#cont
 | Exige `occurredAt` com 3 casas decimais | Formato fixo |
 | Declara a exchange como *topic* e `sfo.t2.replies` com DLX | Declarações iguais; num broker já usado, há que [apagar primeiro as antigas](../README.md#broker-já-usado-apagar-primeiro-a-exchange-e-a-fila-antigas) |
 
-**Verificado sem broker, em 2026-12-27:** as respostas reais deste serviço foram entregues ao `SfoSagaReplyListener` e ao `SfoSagaOrchestrator` do `flight-ops-service`, com o repositório e o envio simulados.
+**Verificado com os dois serviços e um RabbitMQ 4.4.0 reais, em 2026-12-27.** Voos criados por `POST /api/v3/flights` no `flight-ops-service`, com aeronave `CAT_II` e os dados de demonstração deste serviço:
 
-| Resposta | Estado da saga |
-|---|---|
-| Aprovada | `T3_PENDING`, com o pedido `sfo.t3.reserve` enviado |
-| Rejeitada por curfew | `FAILED`, com o motivo |
-| Slot libertado | `COMPENSATED` |
+| Pedido | Resultado do T2 | Estado final no `flight-ops-service` |
+|---|---|---|
+| OPO → LIS, 14:30 UTC | `APPROVED` | `OPS_PENDING_AIRCRAFT`, com o pedido T3 publicado |
+| OPO → LIS, 02:30 UTC (R0) | `NIGHT_CURFEW_VIOLATION` | `OPS_REJECTED`, com o motivo |
+| OPO → XXX | `ROUTE_NOT_FOUND` | `OPS_REJECTED`, com o motivo |
+| FNC → LIS, 3 voos na mesma hora (capacidade 2) | 2 `APPROVED`, 1 `SLOT_UNAVAILABLE` | 2 `OPS_PENDING_AIRCRAFT`, 1 `OPS_REJECTED` |
+| T3 aprovado (resposta simulada) | – | `OPS_SCHEDULED` |
+| T3 rejeitado (resposta simulada) | `RELEASED` | `OPS_CANCELLED`; um novo voo FNC → LIS ocupou o slot libertado |
 
-Com um RabbitMQ real: `[PENDENTE — medir em execução real]`.
+No fim, as filas T2 e a `sfo.t2.commands.dlq` estavam vazias.
+
+Condições do teste:
+- Uma instância de cada serviço, BD H2 em memória, RabbitMQ local sem TLS e tokens do modo `legacy`.
+- **O `aircraft-service` não participou:** as respostas T3 foram publicadas à mão, no formato que o `flight-ops-service` lê.
+- O `.jar` do `flight-ops-service` (commit `39aa3c3`) não arranca sem uma correção no `pom.xml`, feita só numa cópia temporária (ver secção 10).
 
 **A lembrar no orquestrador:** para repetir um comando, usar um `messageId` novo e o mesmo `sagaId`. Um `messageId` repetido é ignorado, sem resposta.
 
@@ -200,12 +208,16 @@ Com um RabbitMQ real: `[PENDENTE — medir em execução real]`.
 ## 10. Pendências
 
 `[PENDENTE — medir em execução real]`
-- Saga aprovada até ao pedido T3 e saga rejeitada por curfew, com um RabbitMQ e o `flight-ops-service` reais
+- Saga completa com o `aircraft-service` real, depois de corrigido o formato do T3
 - F3 com o `flight-ops-service` real: circuit breaker a abrir e sagas a terminar
 - Capturas do Grafana e do Jaeger
 - Pesquisa dos logs JSON no Loki, que não faz parte do ambiente local
 
 `[PENDENTE — grupo]`
+- **Formato do T3:** o `flight-ops-service` envia `scheduledDeparture` e `scheduledArrival`, e o `aircraft-service` exige `departureTimeUtc` e `arrivalTimeUtc`. Na resposta, um lê `commandType`, `approved` e `reason`, e o outro envia `step`, `status`, `reasonCode` e `reasonMessage`. Enquanto não coincidirem, a saga não passa do T3
+- **Arranque do `flight-ops-service`:** no `pom.xml`, `jakarta.annotation-api` está como `optional` e fica fora do `.jar`, que falha com `NoClassDefFoundError`
+- **Keycloak no `flight-ops-service`:** ainda valida tokens HS256 do P2 e reenvia-os por gRPC. Em modo `keycloak`, este serviço recusa-os (`UNAUTHENTICATED`)
+- **mTLS no cliente gRPC do `flight-ops-service`:** falta carregar a CA comum e apresentar um certificado de cliente
 - `sfo.t3.replies`: o `aircraft-service` declara-a sem argumentos e o `flight-ops-service` com DLX. No mesmo broker, o segundo a arrancar recebe `PRECONDITION_FAILED`. Os dois têm de usar a mesma declaração
 - `sfo.t2.replies.dlq`: nenhum serviço declara uma fila para esta routing key, por isso as respostas que o `flight-ops-service` rejeitar perdem-se
 - Keycloak: realm, *audience mapper*, roles, emissor dos tokens `SERVICE`
