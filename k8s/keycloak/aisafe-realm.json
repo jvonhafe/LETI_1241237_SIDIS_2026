@@ -1,0 +1,172 @@
+{
+  "realm": "aisafe",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "ADMIN", "description": "Full administrative access" },
+      { "name": "FLIGHT_PLANNER", "description": "Schedule and manage flight operations" },
+      { "name": "MAINTENANCE_ENGINEER", "description": "Manage aircraft and maintenance records" },
+      { "name": "AUDITOR", "description": "Read-only access including event history" },
+      { "name": "SERVICE", "description": "Internal service-to-service communication" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "aisafe-postman",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["*"],
+      "webOrigins": ["*"],
+      "protocolMappers": [
+        {
+          "name": "aisafe-audience-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "aisafe-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "aircraft-service",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${AISAFE_AIRCRAFT_SVC_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "aisafe-audience-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "aisafe-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "airport-routes-service",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${AISAFE_AIRPORTS_SVC_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "aisafe-audience-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "aisafe-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "flight-ops-service",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${AISAFE_FLIGHTOPS_SVC_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "aisafe-audience-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "aisafe-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-aircraft-service",
+      "enabled": true,
+      "serviceAccountClientId": "aircraft-service",
+      "realmRoles": ["SERVICE"]
+    },
+    {
+      "username": "service-account-airport-routes-service",
+      "enabled": true,
+      "serviceAccountClientId": "airport-routes-service",
+      "realmRoles": ["SERVICE"]
+    },
+    {
+      "username": "service-account-flight-ops-service",
+      "enabled": true,
+      "serviceAccountClientId": "flight-ops-service",
+      "realmRoles": ["SERVICE"]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "email": "admin@aisafe.local",
+      "firstName": "AISafe",
+      "lastName": "Admin",
+      "credentials": [
+        { "type": "password", "value": "${AISAFE_ADMIN_PASSWORD}", "temporary": false }
+      ],
+      "realmRoles": ["ADMIN"]
+    },
+    {
+      "username": "planner",
+      "enabled": true,
+      "email": "planner@aisafe.local",
+      "firstName": "Flight",
+      "lastName": "Planner",
+      "credentials": [
+        { "type": "password", "value": "${AISAFE_PLANNER_PASSWORD}", "temporary": false }
+      ],
+      "realmRoles": ["FLIGHT_PLANNER"]
+    },
+    {
+      "username": "engineer",
+      "enabled": true,
+      "email": "engineer@aisafe.local",
+      "firstName": "Maintenance",
+      "lastName": "Engineer",
+      "credentials": [
+        { "type": "password", "value": "${AISAFE_ENGINEER_PASSWORD}", "temporary": false }
+      ],
+      "realmRoles": ["MAINTENANCE_ENGINEER"]
+    },
+    {
+      "username": "auditor",
+      "enabled": true,
+      "email": "auditor@aisafe.local",
+      "firstName": "System",
+      "lastName": "Auditor",
+      "credentials": [
+        { "type": "password", "value": "${AISAFE_AUDITOR_PASSWORD}", "temporary": false }
+      ],
+      "realmRoles": ["AUDITOR"]
+    }
+  ]
+}
