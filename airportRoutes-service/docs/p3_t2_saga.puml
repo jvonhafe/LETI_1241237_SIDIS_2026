@@ -8,7 +8,7 @@ participant "SfoT2UseCase\n(uma transação)" as T2
 database "BD partilhada" as DB
 
 == Reservar ==
-FO -> MQ : sfo.t2.reserve (messageId, sagaId, routeId, ...)
+FO -> MQ : sfo.t2.reserve (sagaId, messageId, originIata,\ndestinationIata, scheduledDeparture, aircraftCategory)
 MQ -> C : sfo.t2.reserve.commands
 alt payload inválido ou exceção
     C --> MQ : sfo.t2.commands.dlq (sem repetição)
@@ -23,7 +23,7 @@ else payload válido
     else sagaId já compensado
         T2 --> C : REJECTED + SAGA_ALREADY_COMPENSATED
     else novo
-        T2 -> DB : rota existe e está ativa?
+        T2 -> DB : rota existe (routeId ou IATA) e está ativa?
         T2 -> DB : SELECT aeroporto de partida FOR UPDATE
         note right of DB : PESSIMISTIC_WRITE: as reservas\ndo mesmo aeroporto vão uma a uma
         T2 -> T2 : operacional? certificado?\nfora do curfew (R0)?
@@ -34,6 +34,7 @@ else payload válido
         else regra violada
             T2 -> DB : INSERT processed_messages
             T2 --> C : REJECTED + reasonCode
+            note right of C : approved=false, reason="código: mensagem"
         end
     end
     C -> MQ : sfo.t2.reply, exceto se repetido
@@ -41,7 +42,7 @@ else payload válido
 end
 
 == Compensar ==
-FO -> MQ : sfo.t2.release (messageId novo, mesmo sagaId)
+FO -> MQ : sfo.t2.release (messageId novo, mesmo sagaId,\noriginIata, scheduledDeparture)
 MQ -> C : sfo.t2.release.commands
 C -> T2 : releaseSlot
 T2 -> DB : reserva passa a RELEASED (se existir)

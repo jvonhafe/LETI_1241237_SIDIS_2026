@@ -24,6 +24,9 @@ public interface RouteRepository extends JpaRepository<Route, Long> {
     List<Route> findByOriginAirportAndDestinationAirport(Airport originAirport, Airport destinationAirport);
 
 
+    @Query("SELECT r FROM Route r WHERE r.originAirport.iataCode.code = :origin AND r.destinationAirport.iataCode.code = :destination ORDER BY r.id")
+    List<Route> findByIataCodes(@Param("origin") String origin, @Param("destination") String destination);
+
     boolean existsByOriginAirportAndDestinationAirportAndStatus(
             Airport originAirport,
             Airport destinationAirport,

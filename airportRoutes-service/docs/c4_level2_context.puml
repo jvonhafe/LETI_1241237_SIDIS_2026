@@ -9,7 +9,7 @@ System_Ext(prom, "Prometheus", "Recolhe métricas")
 System_Ext(jaeger, "Jaeger", "Recebe traces")
 
 System_Boundary(aisafe, "AISafe") {
-    Container(flight, "flight-ops-service", "Spring Boot", "Orquestra a saga SFO. Cliente gRPC e consumidor T2 por implementar.")
+    Container(flight, "flight-ops-service", "Spring Boot", "Orquestra a saga SFO. Cliente gRPC (CheckAirportOperational).")
     Container(ar, "airport-routes-service", "Spring Boot 4, Java 17", "2 a 5 réplicas (HPA). REST 8091, gRPC 9090, Actuator 8081.")
     ContainerDb(db, "airport-routes-db", "PostgreSQL (H2 em dev)", "Uma só BD, partilhada pelas réplicas deste serviço.")
     ContainerQueue(mq, "RabbitMQ", "AMQP com TLS (5671)", "Saga (aisafe.saga.exchange), eventos de domínio e DLQ.")
@@ -17,7 +17,7 @@ System_Boundary(aisafe, "AISafe") {
 
 Rel(client, ar, "Consultas e comandos", "HTTPS + JWT")
 Rel(client, keycloak, "Obtém token", "HTTPS")
-Rel(flight, ar, "Consulta rotas e aeroportos", "gRPC + mTLS + JWT")
+Rel(flight, ar, "Consulta aeroportos", "gRPC + mTLS + JWT")
 Rel(flight, mq, "Comandos T2 / lê respostas", "AMQP")
 Rel(ar, mq, "Lê comandos T2 / responde / eventos", "AMQP")
 Rel(ar, db, "Lê e escreve", "JDBC")

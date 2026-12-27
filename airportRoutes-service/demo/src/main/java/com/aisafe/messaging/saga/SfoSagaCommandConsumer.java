@@ -33,7 +33,7 @@ public class SfoSagaCommandConsumer {
         }
         try {
             if (cmd == null || isBlank(cmd.messageId()) || isBlank(cmd.sagaId())
-                    || cmd.routeId() == null || cmd.departureTimeUtc() == null
+                    || !cmd.identifiesRoute() || cmd.departureTimeUtc() == null
                     || isBlank(cmd.aircraftCategory())) {
                 log.warn("Invalid ReserveRouteAndSlotCommand payload received; routing to DLQ.");
                 throw new AmqpRejectAndDontRequeueException("Invalid ReserveRouteAndSlotCommand payload -> DLQ");
