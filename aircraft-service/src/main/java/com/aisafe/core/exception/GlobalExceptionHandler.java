@@ -65,4 +65,16 @@ public class GlobalExceptionHandler {
         error.put("error", ex.getMessage());
         return error;
     }
+
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    @ExceptionHandler(AircraftNotFoundException.class)
+    public Map<String, String> handleAircraftNotFound(AircraftNotFoundException ex) {
+        return Map.of("error", ex.getMessage());
+    }
+
+    @ResponseStatus(HttpStatus.CONFLICT)
+    @ExceptionHandler({DuplicateAircraftRegistrationException.class, com.aisafe.eventsourcing.ConcurrencyConflictException.class})
+    public Map<String, String> handleConflict(RuntimeException ex) {
+        return Map.of("error", ex.getMessage());
+    }
 }

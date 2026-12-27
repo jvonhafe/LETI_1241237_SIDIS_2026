@@ -1,24 +1,26 @@
 package com.aisafe.service;
 
 import com.aisafe.core.exception.ResourceNotFoundException;
-import com.aisafe.cqrs.event.AircraftEvent;
 import com.aisafe.cqrs.event.AircraftEventPublisher;
 import com.aisafe.cqrs.event.MaintenanceEvent;
 import com.aisafe.cqrs.query.AircraftReadModel;
 import com.aisafe.cqrs.query.AircraftReadModelRepository;
 import com.aisafe.cqrs.query.MaintenanceReadModel;
 import com.aisafe.cqrs.query.MaintenanceReadModelRepository;
-import com.aisafe.model.Aircraft;
 import com.aisafe.model.AircraftRegistration;
 import com.aisafe.model.MaintenanceRecord;
 import com.aisafe.model.MaintenanceTemplate;
-import com.aisafe.repository.AircraftRepository;
 import com.aisafe.repository.MaintenanceRecordRepository;
 import com.aisafe.repository.MaintenanceTemplateRepository;
 import org.springframework.stereotype.Service;
+import com.aisafe.eventsourcing.AircraftAggregate;
+import com.aisafe.eventsourcing.AircraftEventStoreService;
+import com.aisafe.eventsourcing.AircraftEventType;
 
+import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
-import java.util.Optional;
 import java.util.ArrayList;
 
 @Service
@@ -26,7 +28,7 @@ public class MaintenanceService {
 
     private final MaintenanceRecordRepository recordRepository;
     private final MaintenanceTemplateRepository templateRepository;
-    private final AircraftRepository aircraftRepository;
+    private final AircraftEventStoreService eventStoreService;
     private final AircraftReadModelRepository aircraftReadRepository;
     private final MaintenanceReadModelRepository maintenanceReadRepository;
     private final AircraftEventPublisher eventPublisher;
@@ -34,14 +36,14 @@ public class MaintenanceService {
     public MaintenanceService(
             MaintenanceRecordRepository recordRepository,
             MaintenanceTemplateRepository templateRepository,
-            AircraftRepository aircraftRepository,
+            AircraftEventStoreService eventStoreService,
             AircraftReadModelRepository aircraftReadRepository,
             MaintenanceReadModelRepository maintenanceReadRepository,
             AircraftEventPublisher eventPublisher
     ) {
         this.recordRepository = recordRepository;
         this.templateRepository = templateRepository;
-        this.aircraftRepository = aircraftRepository;
+        this.eventStoreService = eventStoreService;
         this.aircraftReadRepository = aircraftReadRepository;
         this.maintenanceReadRepository = maintenanceReadRepository;
         this.eventPublisher = eventPublisher;
@@ -55,10 +57,8 @@ public class MaintenanceService {
         String reg = record.getAircraftRegistration();
         AircraftRegistration registration = new AircraftRegistration(reg);
 
-        Optional<Aircraft> localAircraft = aircraftRepository.findById(registration);
-        Optional<AircraftReadModel> readAircraft = aircraftReadRepository.findById(reg);
-
-        if (localAircraft.isEmpty() && readAircraft.isEmpty()) {
+        String normalizedReg = registration.getRegistration();
+        if (!eventStoreService.exists(normalizedReg)) {
             throw new ResourceNotFoundException("Aircraft not found");
         }
 
@@ -74,28 +74,15 @@ public class MaintenanceService {
 
         MaintenanceRecord saved = recordRepository.save(record);
 
-        if (localAircraft.isPresent()) {
-            Aircraft aircraft = localAircraft.get();
-            aircraft.setStatus("UNDER_MAINTENANCE");
-            aircraftRepository.save(aircraft);
-
-            eventPublisher.publish(new AircraftEvent(
-                    "UPDATED",
-                    aircraft.getRegistrationNumber().getRegistration(),
-                    aircraft.getModelId(),
-                    aircraft.getManufacturingDate(),
-                    "UNDER_MAINTENANCE"
-            ));
-        } else {
-            AircraftReadModel rm = readAircraft.get();
-            eventPublisher.publish(new AircraftEvent(
-                    "UPDATED",
-                    rm.getRegistration(),
-                    rm.getModelId(),
-                    rm.getManufacturingDate(),
-                    "UNDER_MAINTENANCE"
-            ));
+        AircraftAggregate current = eventStoreService.loadAggregate(normalizedReg);
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("recordId", saved.getId());
+        payload.put("status", "UNDER_MAINTENANCE");
+        if (saved.getPeriod() != null) {
+            payload.put("startUtc", saved.getPeriod().getStartDate().toInstant(ZoneOffset.UTC).toString());
+            payload.put("endUtc", saved.getPeriod().getEndDate().toInstant(ZoneOffset.UTC).toString());
         }
+        eventStoreService.appendEvent(normalizedReg, current.getVersion(), AircraftEventType.MAINTENANCE_RECORDED, payload, null);
 
         eventPublisher.publishMaintenance(new MaintenanceEvent(
                 "CREATED",
@@ -139,37 +126,17 @@ public class MaintenanceService {
         String reg = record.getAircraftRegistration();
         AircraftRegistration registration = new AircraftRegistration(reg);
 
-        Optional<Aircraft> localAircraft = aircraftRepository.findById(registration);
-        Optional<AircraftReadModel> readAircraft = aircraftReadRepository.findById(reg);
-
-        if (localAircraft.isEmpty() && readAircraft.isEmpty()) {
+        String normalizedReg = registration.getRegistration();
+        if (!eventStoreService.exists(normalizedReg)) {
             throw new ResourceNotFoundException("Aircraft not found");
         }
 
-        if (localAircraft.isPresent()) {
-            Aircraft aircraft = localAircraft.get();
-            aircraft.setStatus("ACTIVE");
-            aircraftRepository.save(aircraft);
-
-            eventPublisher.publish(new AircraftEvent(
-                    "UPDATED",
-                    aircraft.getRegistrationNumber().getRegistration(),
-                    aircraft.getModelId(),
-                    aircraft.getManufacturingDate(),
-                    "ACTIVE"
-            ));
-        } else {
-            AircraftReadModel rm = readAircraft.get();
-            eventPublisher.publish(new AircraftEvent(
-                    "UPDATED",
-                    rm.getRegistration(),
-                    rm.getModelId(),
-                    rm.getManufacturingDate(),
-                    "ACTIVE"
-            ));
-        }
-
         MaintenanceRecord saved = recordRepository.save(record);
+
+        AircraftAggregate current = eventStoreService.loadAggregate(normalizedReg);
+        eventStoreService.appendEvent(
+                normalizedReg, current.getVersion(), AircraftEventType.AIRCRAFT_RETURNED_TO_SERVICE,
+                Map.of("recordId", saved.getId(), "status", "ACTIVE"), null);
 
         eventPublisher.publishMaintenance(new MaintenanceEvent(
                 "COMPLETED",

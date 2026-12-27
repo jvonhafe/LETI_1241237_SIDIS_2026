@@ -2,62 +2,60 @@ package com.aisafe.application.usecase;
 
 import com.aisafe.core.exception.DuplicateAircraftRegistrationException;
 import com.aisafe.core.exception.ResourceNotFoundException;
-import com.aisafe.cqrs.event.AircraftEvent;
-import com.aisafe.cqrs.event.AircraftEventPublisher;
 import com.aisafe.cqrs.query.AircraftModelReadModelRepository;
+import com.aisafe.eventsourcing.AircraftAggregate;
+import com.aisafe.eventsourcing.AircraftEventStoreService;
+import com.aisafe.eventsourcing.AircraftEventType;
 import com.aisafe.model.Aircraft;
 import com.aisafe.model.AircraftRegistration;
 import com.aisafe.repository.AircraftModelRepository;
-import com.aisafe.repository.AircraftRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
 
 @Service
 public class RegisterAircraftUseCase {
 
-    private final AircraftRepository aircraftRepository;
+    private final AircraftEventStoreService eventStoreService;
     private final AircraftModelRepository modelRepository;
     private final AircraftModelReadModelRepository modelReadRepository;
-    private final AircraftEventPublisher eventPublisher;
 
-    public RegisterAircraftUseCase(AircraftRepository aircraftRepository,
+    public RegisterAircraftUseCase(AircraftEventStoreService eventStoreService,
                                    AircraftModelRepository modelRepository,
-                                   AircraftModelReadModelRepository modelReadRepository,
-                                   AircraftEventPublisher eventPublisher) {
-        this.aircraftRepository = aircraftRepository;
+                                   AircraftModelReadModelRepository modelReadRepository) {
+        this.eventStoreService = eventStoreService;
         this.modelRepository = modelRepository;
         this.modelReadRepository = modelReadRepository;
-        this.eventPublisher = eventPublisher;
     }
 
     public Aircraft execute(String registrationNumber, String modelId, LocalDate manufacturingDate, String status) {
         AircraftRegistration registration = new AircraftRegistration(registrationNumber);
+        String reg = registration.getRegistration();
 
-        if (aircraftRepository.existsById(registration)) {
-            throw new DuplicateAircraftRegistrationException(registrationNumber);
+        if (eventStoreService.exists(reg)) {
+            throw new DuplicateAircraftRegistrationException(reg);
         }
 
         if (!modelRepository.existsById(modelId) && !modelReadRepository.existsById(modelId)) {
             throw new ResourceNotFoundException("Modelo de aeronave não encontrado.");
         }
 
-        Aircraft aircraft = new Aircraft();
-        aircraft.setRegistrationNumber(registration);
-        aircraft.setModelId(modelId);
-        aircraft.setManufacturingDate(manufacturingDate);
-        aircraft.setStatus(status.toUpperCase());
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("modelId", modelId);
+        payload.put("manufacturingDate", manufacturingDate != null ? manufacturingDate.toString() : null);
+        payload.put("status", status != null ? status.toUpperCase() : "ACTIVE");
 
-        Aircraft saved = aircraftRepository.save(aircraft);
+        AircraftAggregate agg = eventStoreService.appendEvent(
+                reg, 0L, AircraftEventType.AIRCRAFT_REGISTERED, payload, null);
 
-        eventPublisher.publish(new AircraftEvent(
-                "CREATED",
-                saved.getRegistrationNumber().getRegistration(),
-                saved.getModelId(),
-                saved.getManufacturingDate(),
-                saved.getStatus()
-        ));
-
-        return saved;
+        Aircraft result = new Aircraft();
+        result.setRegistrationNumber(registration);
+        result.setModelId(agg.getModelId());
+        result.setManufacturingDate(agg.getManufacturingDate());
+        result.setStatus(agg.getStatus());
+        result.setVersion(agg.getVersion());
+        return result;
     }
 }

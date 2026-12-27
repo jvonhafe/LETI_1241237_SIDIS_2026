@@ -2,18 +2,19 @@ package com.aisafe.controller;
 
 import com.aisafe.application.usecase.RegisterAircraftUseCase;
 import com.aisafe.core.exception.AircraftNotFoundException;
-import com.aisafe.cqrs.event.AircraftEvent;
-import com.aisafe.cqrs.event.AircraftEventPublisher;
 import com.aisafe.cqrs.query.AircraftReadModel;
 import com.aisafe.cqrs.query.AircraftReadModelRepository;
 import com.aisafe.model.Aircraft;
 import com.aisafe.model.AircraftRegistration;
-import com.aisafe.repository.AircraftRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import com.aisafe.eventsourcing.AircraftAggregate;
+import com.aisafe.eventsourcing.AircraftEventStoreService;
+import com.aisafe.eventsourcing.AircraftEventType;
 
+import java.util.Map;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -22,56 +23,58 @@ import java.util.List;
 public class AircraftController {
 
     private final RegisterAircraftUseCase registerUseCase;
-    private final AircraftRepository aircraftRepository;
+    private final AircraftEventStoreService eventStoreService;
     private final AircraftReadModelRepository readRepository;
-    private final AircraftEventPublisher eventPublisher;
 
     public AircraftController(RegisterAircraftUseCase registerUseCase,
-                              AircraftRepository aircraftRepository,
-                              AircraftReadModelRepository readRepository,
-                              AircraftEventPublisher eventPublisher) {
+                              AircraftEventStoreService eventStoreService,
+                              AircraftReadModelRepository readRepository) {
         this.registerUseCase = registerUseCase;
-        this.aircraftRepository = aircraftRepository;
+        this.eventStoreService = eventStoreService;
         this.readRepository = readRepository;
-        this.eventPublisher = eventPublisher;
     }
 
     //commands (escrita)
 
     @Operation(summary = "Registar Aeronave (Command)")
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'ATCC')")
     public Aircraft registerAircraft(@RequestBody AircraftDTO dto) {
         return registerUseCase.execute(dto.registrationNumber, dto.modelId, dto.manufacturingDate, dto.status);
     }
 
     @Operation(summary = "Atualizar Estado da Aeronave (Command)")
     @PatchMapping("/{registration}/status")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_ENGINEER', 'FLIGHT_PLANNER', 'ATCC')")
     public Aircraft updateStatus(@PathVariable String registration, @RequestParam String newStatus) {
         AircraftRegistration regVo = new AircraftRegistration(registration);
-        Aircraft aircraft = aircraftRepository.findById(regVo)
-                .orElseThrow(() -> new AircraftNotFoundException(registration));
+        String reg = regVo.getRegistration();
+        String normalized = newStatus.toUpperCase();
 
-        aircraft.setStatus(newStatus.toUpperCase());
-        Aircraft updated = aircraftRepository.save(aircraft);
+        AircraftAggregate current = eventStoreService.loadAggregate(reg);
+        String eventType = switch (normalized) {
+            case "GROUNDED" -> AircraftEventType.AIRCRAFT_GROUNDED;
+            case "ACTIVE", "OPERATIONAL" -> AircraftEventType.AIRCRAFT_RETURNED_TO_SERVICE;
+            default -> AircraftEventType.AIRCRAFT_STATUS_CHANGED;
+        };
 
-        eventPublisher.publish(new AircraftEvent(
-                "UPDATED",
-                updated.getRegistrationNumber().getRegistration(),
-                updated.getModelId(),
-                updated.getManufacturingDate(),
-                updated.getStatus()
-        ));
+        AircraftAggregate updated = eventStoreService.appendEvent(
+                reg, current.getVersion(), eventType, Map.of("status", normalized), null);
 
-        return updated;
+        Aircraft result = new Aircraft();
+        result.setRegistrationNumber(regVo);
+        result.setModelId(updated.getModelId());
+        result.setManufacturingDate(updated.getManufacturingDate());
+        result.setStatus(updated.getStatus());
+        result.setVersion(updated.getVersion());
+        return result;
     }
 
     //queries (leitura - CQRS)
 
     @Operation(summary = "Obter Detalhes da Aeronave (Query - Read Model)")
     @GetMapping("/{registration}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'BACKOFFICE', 'ATCC', 'SERVICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'BACKOFFICE', 'ATCC', 'SERVICE')")
     public ResponseEntity<AircraftReadModel> getAircraftDetails(@PathVariable String registration) {
         AircraftReadModel readModel = readRepository.findById(registration)
                 .orElseThrow(() -> new AircraftNotFoundException(registration));
@@ -81,7 +84,7 @@ public class AircraftController {
 
     @Operation(summary = "Pesquisar Aeronaves (Query - Read Model)")
     @GetMapping("/search")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'ATCC')")
     public List<AircraftReadModel> searchAircrafts(@RequestParam(required = false) String modelId,
                                                    @RequestParam(required = false) String status,
                                                    @RequestParam(required = false) Integer year) {
@@ -94,7 +97,7 @@ public class AircraftController {
 
     @Operation(summary = "Fornecer capacidades da aeronave (Query - Read Model)")
     @GetMapping("/{registration}/specs")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'SERVICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'ATCC', 'SERVICE')")
     public ResponseEntity<AircraftSpecsDTO> getAircraftSpecs(@PathVariable String registration) {
         AircraftReadModel aircraft = readRepository.findById(registration)
                 .orElseThrow(() -> new AircraftNotFoundException(registration));
