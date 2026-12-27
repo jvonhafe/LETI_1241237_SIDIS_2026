@@ -11,8 +11,24 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RabbitMQConfig {
 
+    // ===== Eventos de domínio / CQRS (já existente) =====
     public static final String FLIGHT_EXCHANGE = "flight.events.exchange";
 
+    // ===== Saga SFO (T2 e T3) =====
+    public static final String SAGA_EXCHANGE = "aisafe.saga.exchange";
+    public static final String DLQ_EXCHANGE = "aisafe.saga.dlx";
+
+    public static final String T2_RESERVE_KEY = "sfo.t2.reserve";
+    public static final String T2_RELEASE_KEY = "sfo.t2.release";
+    public static final String T2_REPLY_QUEUE = "sfo.t2.replies";
+    public static final String T2_REPLY_KEY = "sfo.t2.reply";
+
+    public static final String T3_RESERVE_KEY = "sfo.t3.reserve";
+    public static final String T3_RELEASE_KEY = "sfo.t3.release";
+    public static final String T3_REPLY_QUEUE = "sfo.t3.replies";
+    public static final String T3_REPLY_KEY = "sfo.t3.reply";
+
+    // --- CQRS ---
     @Bean
     public FanoutExchange flightExchange() {
         return new FanoutExchange(FLIGHT_EXCHANGE);
@@ -28,6 +44,44 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(flightSyncQueue).to(flightExchange);
     }
 
+    // --- Saga SFO ---
+    @Bean
+    public TopicExchange sagaExchange() {
+        return new TopicExchange(SAGA_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public DirectExchange deadLetterExchange() {
+        return new DirectExchange(DLQ_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Queue t2RepliesQueue() {
+        return QueueBuilder.durable(T2_REPLY_QUEUE)
+                .withArgument("x-dead-letter-exchange", DLQ_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", "sfo.t2.replies.dlq")
+                .build();
+    }
+
+    @Bean
+    public Queue t3RepliesQueue() {
+        return QueueBuilder.durable(T3_REPLY_QUEUE)
+                .withArgument("x-dead-letter-exchange", DLQ_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", "sfo.t3.replies.dlq")
+                .build();
+    }
+
+    @Bean
+    public Binding bindT2Replies(Queue t2RepliesQueue, TopicExchange sagaExchange) {
+        return BindingBuilder.bind(t2RepliesQueue).to(sagaExchange).with(T2_REPLY_KEY);
+    }
+
+    @Bean
+    public Binding bindT3Replies(Queue t3RepliesQueue, TopicExchange sagaExchange) {
+        return BindingBuilder.bind(t3RepliesQueue).to(sagaExchange).with(T3_REPLY_KEY);
+    }
+
+    // --- Conversor JSON + RabbitTemplate ---
     @Bean
     public MessageConverter jsonMessageConverter() {
         return new JacksonJsonMessageConverter();

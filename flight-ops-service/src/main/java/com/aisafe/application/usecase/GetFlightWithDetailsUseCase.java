@@ -2,50 +2,49 @@ package com.aisafe.application.usecase;
 
 import com.aisafe.cqrs.query.FlightReadModel;
 import com.aisafe.cqrs.query.FlightReadModelRepository;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseEntity;
+import com.aisafe.grpc.AirportRoutesGrpcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Service
 public class GetFlightWithDetailsUseCase {
-    private final FlightReadModelRepository flightReadRepository;
-    private final RestTemplate restTemplate;
 
-    public GetFlightWithDetailsUseCase(FlightReadModelRepository flightReadRepository, RestTemplate restTemplate) {
+    private final FlightReadModelRepository flightReadRepository;
+    private final AirportRoutesGrpcClient airportRoutesGrpcClient;
+
+    public GetFlightWithDetailsUseCase(FlightReadModelRepository flightReadRepository,
+                                       AirportRoutesGrpcClient airportRoutesGrpcClient) {
         this.flightReadRepository = flightReadRepository;
-        this.restTemplate = restTemplate;
+        this.airportRoutesGrpcClient = airportRoutesGrpcClient;
     }
 
     public Map<String, Object> execute(String flightNumber, String authHeader) {
         FlightReadModel flight = flightReadRepository.findById(flightNumber)
                 .orElseThrow(() -> new RuntimeException("Voo não encontrado: " + flightNumber));
 
-        String aircraftServiceUrl = "https://localhost:8081/api/aircraft/" + flight.getAircraftId();
-        Object aircraftDetails;
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("flight", flight);
+        response.put("aircraftId", flight.getAircraftId());
 
         try {
-            HttpHeaders headers = new HttpHeaders();
-            if (authHeader != null) {
-                headers.set("Authorization", authHeader);
-            }
-            HttpEntity<String> entity = new HttpEntity<>(headers);
-
-            ResponseEntity<Object> aircraftResponse = restTemplate.exchange(
-                    aircraftServiceUrl,
-                    HttpMethod.GET,
-                    entity,
-                    Object.class
-            );
-            aircraftDetails = aircraftResponse.getBody();
+            var originResult = airportRoutesGrpcClient
+                    .checkAirportOperationalAsync(flight.getOriginAirportId(), authHeader)
+                    .join();
+            response.put("originAirportStatus", Map.of(
+                    "iataCode", originResult.data().getIataCode(),
+                    "status", originResult.data().getStatus(),
+                    "curfewStartLocal", originResult.data().getCurfewStartLocal(),
+                    "curfewEndLocal", originResult.data().getCurfewEndLocal(),
+                    "stale", originResult.stale()
+            ));
+            response.put("routeDataStatus", originResult.stale() ? "stale" : "fresh");
         } catch (Exception e) {
-            aircraftDetails = "Erro ao contactar o aircraft-service: " + e.getMessage();
+            response.put("originAirportStatus", "Indisponível (sem cache local): " + e.getMessage());
+            response.put("routeDataStatus", "unavailable");
         }
 
-        return Map.of("flight", flight, "aircraftDetails", aircraftDetails);
+        return response;
     }
 }

@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package aisafe.airportroutes.v1;
+
+option java_multiple_files = true;
+option java_package = "com.aisafe.grpc";
+option java_outer_classname = "AirportRoutesProto";
+
+service AirportRoutesGrpcService {
+  rpc GetRouteDetails (RouteRequest) returns (RouteDetailsResponse);
+  rpc CheckAirportOperational (AirportRequest) returns (AirportStatusResponse);
+}
+
+message RouteRequest {
+  int64 route_id = 1;
+}
+
+message RouteDetailsResponse {
+  int64 route_id = 1;
+  string origin_iata = 2;
+  string destination_iata = 3;
+  string status = 4;
+  double distance_km = 5;
+  int32 estimated_flight_time_minutes = 6;
+  string origin_certification_category = 7;
+  string destination_certification_category = 8;
+}
+
+message AirportRequest {
+  string iata_code = 1;
+}
+
+message AirportStatusResponse {
+  string iata_code = 1;
+  string status = 2;
+  string timezone = 3;
+  string certification_category = 4;
+  int32 hourly_slot_capacity = 5;
+  string curfew_start_local = 6;
+  string curfew_end_local = 7;
+}
