@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -68,11 +70,11 @@ public class SfoT2UseCase {
 
         Instant slotHourUtc = cmd.departureTimeUtc().truncatedTo(ChronoUnit.HOURS);
 
-        Optional<Route> routeOpt = routeRepository.findById(cmd.routeId());
+        Optional<Route> routeOpt = findRoute(cmd);
         if (routeOpt.isEmpty()) {
             markProcessed(cmd.messageId(), "SFO_T2_RESERVE");
             return Optional.of(rejected(cmd, "ROUTE_NOT_FOUND",
-                    "Route " + cmd.routeId() + " not found.", null, null, slotHourUtc));
+                    "Route " + describeRoute(cmd) + " not found.", null, null, slotHourUtc));
         }
 
         Route route = routeOpt.get();
@@ -82,7 +84,7 @@ public class SfoT2UseCase {
         if (route.getStatus() != RouteStatus.ACTIVE) {
             markProcessed(cmd.messageId(), "SFO_T2_RESERVE");
             return Optional.of(rejected(cmd, "ROUTE_INACTIVE",
-                    "Route " + cmd.routeId() + " is not ACTIVE.", originCode, destinationCode, slotHourUtc));
+                    "Route " + describeRoute(cmd) + " is not ACTIVE.", originCode, destinationCode, slotHourUtc));
         }
 
         // Lock pessimista no aeroporto de partida para evitar overbooking em concorrência
@@ -125,7 +127,7 @@ public class SfoT2UseCase {
         }
 
         SlotReservation reservation = slotReservationRepository.save(
-                new SlotReservation(cmd.sagaId(), cmd.flightReference(), originCode, route.getId(), slotHourUtc)
+                new SlotReservation(cmd.sagaId(), flightReference(cmd), originCode, route.getId(), slotHourUtc)
         );
         markProcessed(cmd.messageId(), "SFO_T2_RESERVE");
 
@@ -183,6 +185,33 @@ public class SfoT2UseCase {
                 reservationId,
                 Instant.now()
         ));
+    }
+
+    private Optional<Route> findRoute(ReserveRouteAndSlotCommand cmd) {
+        if (cmd.routeId() != null) {
+            return routeRepository.findById(cmd.routeId());
+        }
+        // Pode haver rotas antigas desativadas entre os mesmos aeroportos: a ativa tem prioridade
+        List<Route> candidates = routeRepository.findByIataCodes(normalize(cmd.originIata()), normalize(cmd.destinationIata()));
+        return candidates.stream()
+                .filter(route -> route.getStatus() == RouteStatus.ACTIVE)
+                .findFirst()
+                .or(() -> candidates.stream().findFirst());
+    }
+
+    private String describeRoute(ReserveRouteAndSlotCommand cmd) {
+        return cmd.routeId() != null
+                ? String.valueOf(cmd.routeId())
+                : normalize(cmd.originIata()) + "-" + normalize(cmd.destinationIata());
+    }
+
+    /** A coluna é obrigatória e o flight-ops-service não envia a referência do voo: nesse caso fica o sagaId. */
+    private String flightReference(ReserveRouteAndSlotCommand cmd) {
+        return cmd.flightReference() == null || cmd.flightReference().isBlank() ? cmd.sagaId() : cmd.flightReference();
+    }
+
+    private static String normalize(String iata) {
+        return iata.trim().toUpperCase(Locale.ROOT);
     }
 
     private void markProcessed(String messageId, String consumerName) {

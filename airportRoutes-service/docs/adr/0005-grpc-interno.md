@@ -1,6 +1,6 @@
 # ADR 5 — gRPC para consultas internas
 
-**Estado:** aceite no servidor; o cliente no `flight-ops-service` está por fazer
+**Estado:** aceite; o `flight-ops-service` usa `CheckAirportOperational`
 
 ## Contexto
 O `flight-ops-service` precisa de consultar uma rota ou o estado de um aeroporto com resposta imediata. A API REST é pública e a saga é assíncrona.

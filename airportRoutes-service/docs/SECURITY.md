@@ -37,17 +37,10 @@ O `SecurityConfig` tem uma segunda barreira: POST, PUT, PATCH e DELETE são recu
 | Role sem permissão | 403 | `PERMISSION_DENIED` |
 | Chaves do Keycloak inacessíveis | erro 5xx | `UNAVAILABLE` |
 
-### Em aberto: `SERVICE` pode ler rotas?
+### Decisões do grupo
 
-Hoje não. Se o `flight-ops-service` chamar `GetRouteDetails` com um token `SERVICE`, recebe `PERMISSION_DENIED`. A decisão é do grupo.
-Para permitir, muda-se a constante `READ_ROUTES` em `AccessRules.java`:
-
-```java
-public static final String READ_ROUTES = "hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'AUDITOR', 'SERVICE', 'ATCC')";
-```
-
-Isto abre também os GET de `/api/routes`. Para abrir só o gRPC, cria-se uma constante própria para o `AirportRoutesGrpcEndpoint`.
-Nos dois casos, há que atualizar as linhas `SERVICE` do `AirportRoutesGrpcTest`; no primeiro, também as do `RbacSecurityTest`.
+- **`SERVICE` não lê rotas.** O `flight-ops-service` só usa `CheckAirportOperational`, que `SERVICE` já pode chamar, por isso a leitura de rotas não é necessária. `GetRouteDetails` e os GET de `/api/routes` respondem `PERMISSION_DENIED` e 403.
+- **`MAINTENANCE_ENGINEER` não tem acesso a este serviço.** Confirmado pelo `aircraft-service`, onde a role é usada.
 
 ## 3. Dados em trânsito
 

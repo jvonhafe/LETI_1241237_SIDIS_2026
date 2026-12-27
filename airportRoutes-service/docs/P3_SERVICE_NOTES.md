@@ -30,7 +30,7 @@ Para gerar as imagens em Windows: `java -jar plantuml.jar -charset UTF-8 -tpng d
 | Snapshot | a cada 8 eventos | Não usado: este serviço não tem *event sourcing* |
 
 Variantes: R0, D1 (Blue-Green e Pact), F3, Q3. Extras de 4 alunos: HPA e gRPC.
-**A3 (breaking change API v3):** não há nada neste serviço; a API não tem versões. Confirmar com o grupo em que serviço se aplica.
+**A3 (breaking change API v3):** implementada no `flight-ops-service` (`/api/v3/flights`). A API deste serviço não tem versões.
 
 ## 3. Q3 — Segurança e accountability
 
@@ -127,13 +127,13 @@ O que já existe e se reaproveita: `SlotReservation.release()`, que é idempoten
 
 ## 7. Testes automatizados
 
-`mvn -B test` em 2026-12-26: **105 testes, 0 falhas, 0 erros, 0 ignorados.**
+`mvn -B clean test` em 2026-12-27: **129 testes, 0 falhas, 0 erros, 0 ignorados.**
 
 | Classe | Testes | O que cobre |
 |---|:-:|---|
 | `SfoT2UseCaseTest` | 9 | regras e idempotência do T2 |
 | `NightCurfewValidatorTest` | 5 | R0 |
-| `SfoT2ReplyPactProviderTest` | 3 | contrato D1, do lado do provider |
+| `SfoT2ReplyPactProviderTest` | 2 | contrato D1 gerado pelo `flight-ops-service` |
 | `DemoDataSeederTest` | 2 | seed idempotente e cada resultado do T2 |
 | `RbacSecurityTest` | 32 | permissões REST |
 | `KeycloakTokenValidationTest` | 6 | assinatura, issuer, audience, expiração |
@@ -146,6 +146,8 @@ O que já existe e se reaproveita: `SlotReservation.release()`, que é idempoten
 | `ObservabilityTest` | 4 | Actuator, logs JSON, propagação do trace |
 | `TransportPropertiesTest` | 4 | TLS do RabbitMQ e do gRPC por variáveis de ambiente |
 | `DemoApplicationTests` | 1 | arranque do contexto |
+| `SfoT2FlightOpsFormatTest` | 23 | JSON do `flight-ops-service`, formato antigo, `T2_RELEASE`, DLQ e `occurredAt` |
+| `RabbitMQTopologyTest` | 2 | exchange *topic* e argumentos de `sfo.t2.replies` |
 
 Os testes automáticos não usam RabbitMQ, PostgreSQL nem Keycloak reais. Isso foi verificado no cluster local (`k8s/airport-routes/local/`):
 
@@ -160,25 +162,31 @@ Os testes automáticos não usam RabbitMQ, PostgreSQL nem Keycloak reais. Isso f
 
 **Erro encontrado só no cluster:** faltava `server.ssl.trust-store`. Com `SERVER_SSL_CLIENT_AUTH=need`, o REST recusava todos os clientes, mesmo com um certificado válido. Está corrigido, e o `RestMutualTlsTest` falha sem a correção.
 
-## 8. Mensagem para o colega do `flight-ops-service`
+## 8. Integração com o `flight-ops-service`
 
-> Olá! Para integrares com o airport-routes:
->
-> **T2 por RabbitMQ** — exchange `aisafe.saga.exchange`, JSON:
-> - reservar: routing key `sfo.t2.reserve`, com `messageId`, `sagaId`, `flightReference`, `routeId`, `aircraftCategory` (ex.: `CAT_II`) e `departureTimeUtc`
-> - libertar: routing key `sfo.t2.release`, com `messageId`, `sagaId`, `flightReference` e `reason`
-> - respostas: fila `sfo.t2.replies`. O `status` é `APPROVED`, `REJECTED` ou `RELEASED`
->
-> **Atenção:**
-> - Se repetires um comando, usa um **`messageId` novo e o mesmo `sagaId`**. Um `messageId` repetido é ignorado e não recebes resposta.
-> - As datas são ISO-8601 UTC com até 9 casas decimais. Há campos a `null`, por exemplo `destinationIata` no `T2_RELEASE`.
-> - O header `__TypeId__` tem o nome da minha classe. Declara o teu tipo no parâmetro do `@RabbitListener`.
->
-> **Pact:** o contrato que tenho é provisório. És tu o consumidor? Se sim, gera o teu pact e diz-me onde o guardas.
->
-> **gRPC:** o contrato é o `airport_routes.proto`, porta 9090. Envia `authorization: Bearer <token>` e, em K8s, um certificado de cliente da nossa CA.
->
-> **Decisão a tomar:** a role `SERVICE` só pode chamar `CheckAirportOperational`. Precisas de `GetRouteDetails` com `SERVICE`?
+O contrato completo dos comandos e respostas está no [README](../README.md#contrato-do-t2-com-o-flight-ops-service-pact-d1). O que mudou para integrar o orquestrador real (commit `39aa3c3`):
+
+| Diferença encontrada | Solução neste serviço |
+|---|---|
+| Envia `originIata`, `destinationIata` e `scheduledDeparture`, não `routeId` e `departureTimeUtc` | Aceita as duas formas |
+| Não envia `flightReference`, que é obrigatório na tabela | Grava o `sagaId` |
+| Lê `commandType`, `approved` e `reason` | Acrescentados à resposta; os campos anteriores mantêm-se |
+| Exige `occurredAt` com 3 casas decimais | Formato fixo |
+| Declara a exchange como *topic* e `sfo.t2.replies` com DLX | Declarações iguais; num broker já usado, há que [apagar primeiro as antigas](../README.md#broker-já-usado-apagar-primeiro-a-exchange-e-a-fila-antigas) |
+
+**Verificado sem broker, em 2026-12-27:** as respostas reais deste serviço foram entregues ao `SfoSagaReplyListener` e ao `SfoSagaOrchestrator` do `flight-ops-service`, com o repositório e o envio simulados.
+
+| Resposta | Estado da saga |
+|---|---|
+| Aprovada | `T3_PENDING`, com o pedido `sfo.t3.reserve` enviado |
+| Rejeitada por curfew | `FAILED`, com o motivo |
+| Slot libertado | `COMPENSATED` |
+
+Com um RabbitMQ real: `[PENDENTE — medir em execução real]`.
+
+**A lembrar no orquestrador:** para repetir um comando, usar um `messageId` novo e o mesmo `sagaId`. Um `messageId` repetido é ignorado, sem resposta.
+
+**gRPC:** o `flight-ops-service` só usa `CheckAirportOperational`, que a role `SERVICE` pode chamar. Os dois serviços têm o mesmo `airport_routes.proto`.
 
 ## 9. Pontos em aberto no código
 
@@ -191,16 +199,22 @@ Os testes automáticos não usam RabbitMQ, PostgreSQL nem Keycloak reais. Isso f
 
 ## 10. Pendências
 
-`[PENDENTE — execução real]`
+`[PENDENTE — medir em execução real]`
+- Saga aprovada até ao pedido T3 e saga rejeitada por curfew, com um RabbitMQ e o `flight-ops-service` reais
+- F3 com o `flight-ops-service` real: circuit breaker a abrir e sagas a terminar
 - Capturas do Grafana e do Jaeger
 - Pesquisa dos logs JSON no Loki, que não faz parte do ambiente local
-- Saga completa e F3 com o `flight-ops-service` real
 
 `[PENDENTE — grupo]`
+- `sfo.t3.replies`: o `aircraft-service` declara-a sem argumentos e o `flight-ops-service` com DLX. No mesmo broker, o segundo a arrancar recebe `PRECONDITION_FAILED`. Os dois têm de usar a mesma declaração
+- `sfo.t2.replies.dlq`: nenhum serviço declara uma fila para esta routing key, por isso as respostas que o `flight-ops-service` rejeitar perdem-se
 - Keycloak: realm, *audience mapper*, roles, emissor dos tokens `SERVICE`
 - CA comum e secret `airport-routes-tls` (os certificados e o realm do ambiente local são só de teste)
 - `<ORG>` da imagem em `k8s/airport-routes/deployment.yaml`
-- `SERVICE` pode ler rotas?
-- Consumidor e local oficial dos pacts
-- Onde se aplica a A3
 - Atualizar o `docs/SECURITY.md` da raiz, que ainda descreve o P2
+
+Decidido:
+- O consumidor do Pact é o `flight-ops-service`, e o contrato dele está em `demo/src/test/resources/pacts/`
+- A A3 está implementada no `flight-ops-service`
+- `SERVICE` não lê rotas: não é necessário
+- `MAINTENANCE_ENGINEER` não tem acesso a este serviço (confirmado pelo `aircraft-service`)

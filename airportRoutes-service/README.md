@@ -134,19 +134,60 @@ Uma rejeição de negócio (ex.: curfew) não é um erro: responde `REJECTED` e 
 
 Para muitas mensagens com payload correto, o plugin Shovel move-as em bloco, mas mantém o `messageId`: só serve se a transação original falhou.
 
-## Contrato das respostas T2 (Pact, D1)
+## Contrato do T2 com o flight-ops-service (Pact, D1)
 
-Exchange `aisafe.saga.exchange`, routing key `sfo.t2.reply`, fila `sfo.t2.replies`. Exemplo real:
+### Comandos
+
+Exchange `aisafe.saga.exchange` (*topic*). Exemplos com os campos que o `flight-ops-service` envia:
 
 ```json
-{"messageId":"bf818384-3eda-4202-81e4-a77649157c67","sagaId":"66cfda22-3e00-41dc-80cc-7428e32835d8",
- "commandMessageId":"179999b9-468b-45d8-bba7-d0df67692685","step":"T2_RESERVE","status":"REJECTED",
- "reasonCode":"NIGHT_CURFEW_VIOLATION","reasonMessage":"Departure time falls within the night curfew of OPO.",
- "originIata":"OPO","destinationIata":"LIS","slotHourUtc":"2026-12-29T02:00:00Z","reservationId":null,
- "occurredAt":"2026-12-26T11:48:10.776972200Z"}
+{"sagaId":"…","messageId":"…","originIata":"OPO","destinationIata":"LIS","scheduledDeparture":"2026-12-29T14:30:00Z","aircraftCategory":"CAT_II"}
+{"sagaId":"…","messageId":"…","originIata":"OPO","scheduledDeparture":"2026-12-29T14:30:00Z"}
 ```
 
-- As datas são texto ISO-8601 em UTC, com até 9 casas decimais.
-- Os campos sem valor vão com `null`. `destinationIata` é `null` no `T2_RELEASE` e quando a saga já tinha slot.
+| Comando | Routing key | Obrigatório | Opcional |
+|---|---|---|---|
+| Reservar | `sfo.t2.reserve` | `messageId`, `sagaId`, `aircraftCategory`, data (`scheduledDeparture` ou `departureTimeUtc`) e rota (`originIata` + `destinationIata`, ou `routeId`) | `flightReference` |
+| Libertar | `sfo.t2.release` | `messageId`, `sagaId` | os restantes campos são ignorados: o slot encontra-se pelo `sagaId` |
+
+- Se vierem `routeId` e os IATA, conta o `routeId`. Pelos IATA, uma rota `ACTIVE` tem prioridade sobre as desativadas.
+- Rota inexistente ou IATA inválido responde `ROUTE_NOT_FOUND`. Só vai para a DLQ um comando sem algum dos campos obrigatórios.
+- Sem `flightReference`, a coluna `flight_reference` guarda o `sagaId`.
+
+### Respostas
+
+Routing key `sfo.t2.reply`, fila `sfo.t2.replies`. Exemplo real:
+
+```json
+{"messageId":"be1cb7c5-476b-4b50-8dd9-dad2fb3fb879","sagaId":"saga-r0","commandMessageId":"m2","step":"T2_RESERVE",
+ "status":"REJECTED","reasonCode":"NIGHT_CURFEW_VIOLATION",
+ "reasonMessage":"Departure time falls within the night curfew of OPO.","originIata":"OPO","destinationIata":"LIS",
+ "slotHourUtc":"2026-12-29T02:00:00Z","reservationId":null,"occurredAt":"2026-12-27T17:54:08.323Z","approved":false,
+ "commandType":"T2_RESERVE","reason":"NIGHT_CURFEW_VIOLATION: Departure time falls within the night curfew of OPO."}
+```
+
+- O `flight-ops-service` lê `commandType` (igual a `step`), `approved` (`true` em `APPROVED` e `RELEASED`) e `reason` (`null` em sucesso; em rejeição, código e mensagem).
+- `occurredAt` tem sempre 3 casas decimais e `Z`, mesmo quando são `000`.
+- Os campos sem valor vão com `null`. `destinationIata` é `null` no `T2_RELEASE` e quando a saga já tinha slot; os dois IATA são `null` em `ROUTE_NOT_FOUND`.
 - O header `__TypeId__` é `com.aisafe.messaging.saga.RouteAndSlotReply`. O consumidor deve declarar o seu próprio tipo no parâmetro do `@RabbitListener`.
-- O pact em `demo/src/test/resources/pacts/` é **provisório**, até o consumidor gerar o dele.
+
+### Pact
+
+`demo/src/test/resources/pacts/flight-ops-service-airportRoutes-service.json` é o contrato gerado pelo `T2ReplyPactConsumerTest` do `flight-ops-service`. **Não se edita à mão.** Para o atualizar, corre esse teste e copia o ficheiro de `target/pacts/`:
+
+```bash
+"$MVN" -B test -Dtest=T2ReplyPactConsumerTest -Dpact_do_not_track=true   # numa cópia do flight-ops-service
+```
+
+O contrato cobre a reserva aprovada e a rejeitada, mas só verifica o tipo de `approved`, não o valor. Os valores exatos e o `T2_RELEASE` estão no `SfoT2FlightOpsFormatTest`.
+
+### Broker já usado: apagar primeiro a exchange e a fila antigas
+
+Antes desta versão, `aisafe.saga.exchange` era *direct* e `sfo.t2.replies` não tinha argumentos. O RabbitMQ não altera o que já existe: recusa a nova declaração com `PRECONDITION_FAILED`. Num broker novo não é preciso fazer nada.
+
+1. Para o `airport-routes`, o `flight-ops` e o `aircraft`.
+2. Confirma que `sfo.t2.replies` está vazia: **as mensagens por ler perdem-se.**
+3. Na UI (`http://localhost:15672`), apaga a fila `sfo.t2.replies` (*Queues* → *Delete*) e a exchange `aisafe.saga.exchange` (*Exchanges* → *Delete*).
+4. Arranca os serviços: cada um volta a declarar a exchange, as suas filas e as ligações entre elas.
+
+As filas de comandos e a DLQ não mudaram, por isso não se apagam.

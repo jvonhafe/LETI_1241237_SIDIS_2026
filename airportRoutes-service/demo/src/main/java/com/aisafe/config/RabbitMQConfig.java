@@ -26,6 +26,7 @@ public class RabbitMQConfig {
     public static final String SFO_T2_RELEASE_ROUTING_KEY = "sfo.t2.release";
     public static final String SFO_T2_REPLY_ROUTING_KEY = "sfo.t2.reply";
     public static final String SFO_T2_DLQ_ROUTING_KEY = "sfo.t2.dlq";
+    public static final String SFO_T2_REPLY_DLQ_ROUTING_KEY = "sfo.t2.replies.dlq";
 
     @Value("${server.port:8091}")
     private String serverPort;
@@ -60,8 +61,8 @@ public class RabbitMQConfig {
 
     // 4. Exchanges da Saga SFO e Dead-Letter Exchange (DLX)
     @Bean
-    public DirectExchange sagaExchange() {
-        return new DirectExchange(SAGA_EXCHANGE, true, false);
+    public TopicExchange sagaExchange() {
+        return new TopicExchange(SAGA_EXCHANGE, true, false);
     }
 
     @Bean
@@ -88,7 +89,10 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue sfoT2ReplyQueue() {
-        return QueueBuilder.durable(SFO_T2_REPLY_QUEUE).build();
+        return QueueBuilder.durable(SFO_T2_REPLY_QUEUE)
+                .deadLetterExchange(SAGA_DLX)
+                .deadLetterRoutingKey(SFO_T2_REPLY_DLQ_ROUTING_KEY)
+                .build();
     }
 
     @Bean
@@ -97,17 +101,17 @@ public class RabbitMQConfig {
     }
 
     @Bean
-    public Binding sfoT2ReserveBinding(Queue sfoT2ReserveQueue, DirectExchange sagaExchange) {
+    public Binding sfoT2ReserveBinding(Queue sfoT2ReserveQueue, TopicExchange sagaExchange) {
         return BindingBuilder.bind(sfoT2ReserveQueue).to(sagaExchange).with(SFO_T2_RESERVE_ROUTING_KEY);
     }
 
     @Bean
-    public Binding sfoT2ReleaseBinding(Queue sfoT2ReleaseQueue, DirectExchange sagaExchange) {
+    public Binding sfoT2ReleaseBinding(Queue sfoT2ReleaseQueue, TopicExchange sagaExchange) {
         return BindingBuilder.bind(sfoT2ReleaseQueue).to(sagaExchange).with(SFO_T2_RELEASE_ROUTING_KEY);
     }
 
     @Bean
-    public Binding sfoT2ReplyBinding(Queue sfoT2ReplyQueue, DirectExchange sagaExchange) {
+    public Binding sfoT2ReplyBinding(Queue sfoT2ReplyQueue, TopicExchange sagaExchange) {
         return BindingBuilder.bind(sfoT2ReplyQueue).to(sagaExchange).with(SFO_T2_REPLY_ROUTING_KEY);
     }
 
