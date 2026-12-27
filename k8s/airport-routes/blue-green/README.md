@@ -40,7 +40,7 @@ Voltar atrás: repetir os dois `patch` com `blue`. Quando green estiver validado
 
 ## Cuidados
 
-- **Aquecer green antes da troca.** Um pod *ready* acabado de arrancar ainda é lento. No teste, sem aquecimento falharam 18% dos pedidos REST; com 45 s de pedidos antes da troca, 0,3%.
+- **Aquecer green antes da troca.** Um pod *ready* acabado de arrancar ainda é lento. No teste, sem aquecimento falharam 18% dos pedidos REST; com 45 s de pedidos antes da troca, 0,3% num teste e nenhum no seguinte.
 - **O Service só controla REST e gRPC.** As filas `sfo.t2.*` são partilhadas: assim que green arranca, começa a consumir
   comandos T2, mesmo sem tráfego HTTP. As duas versões têm por isso de aceitar as mesmas mensagens (contrato Pact D1).
 - **Se blue ainda usar a exchange da saga antiga (*direct*), a troca não é possível sem paragem.** Green não a consegue redeclarar como *topic*. Ver [como apagar a antiga](../../../airportRoutes-service/README.md#broker-já-usado-apagar-primeiro-a-exchange-e-a-fila-antigas).

@@ -38,38 +38,42 @@ A matriz de permissões está em [SECURITY.md](SECURITY.md#2-autorização). Cad
 
 ## 4. Q3 — Performance efficiency: objetivos
 
-Medido em 2026-12-26 num cluster k3s de um só nó, dentro do Docker Desktop, num portátil com 16 GB de RAM quase toda ocupada. **Os números são desse portátil, não de um ambiente de produção.**
+Medido duas vezes (2026-12-26 e 2026-12-27) num cluster k3s de um só nó, dentro do Docker Desktop, num portátil com 16 GB de RAM quase toda ocupada. **Os números são desse portátil, não de um ambiente de produção.**
 Carga: subida de 1 min até 120 pedidos REST por segundo e 3 min constante, mais 10 chamadas gRPC por segundo. As 2 réplicas iniciais estavam quentes e cada pod tem um limite de 0,5 CPU.
 
-| SLI | SLO proposto | Teste completo (4 min) | Último minuto, com 5 réplicas |
+| SLI (teste completo, 4 min, medido no cliente) | SLO proposto | 26/12 | 27/12 |
 |---|---|---|---|
-| Latência REST (GET), p95 | ≤ 300 ms | **920 ms ✗** | 111 ms ✓ |
-| Latência gRPC, p99 | ≤ 950 ms, o timeout do cliente | **4 972 ms ✗** | 15 ms ✓ |
+| Latência REST (GET), p95 | ≤ 300 ms | **920 ms ✗** | 62 ms ✓ |
+| Latência gRPC, p99 | ≤ 950 ms, o timeout do cliente | **4 972 ms ✗** | 94 ms ✓ |
 | Pedidos REST sem erro 5xx | ≥ 99,5% | 100% ✓ | 100% ✓ |
+| Pedidos REST com sucesso | – | 98,36% de 25 205 | 100% de 25 205 |
+| Chamadas gRPC com sucesso | – | 100% de 2 400 | 100% de 2 400 |
 
-A coluna do teste completo é medida no cliente e conta o tempo de espera; a do último minuto é medida no servidor. No servidor, o teste completo deu p95 de 452 ms no REST e p99 de 3,4 s no gRPC.
+No último minuto, com 5 réplicas e medido no servidor, os dois testes cumprem: REST p95 de 111 ms e 22 ms, gRPC p99 de 15 ms e 4 ms.
+
+![Grafana: carga com HPA](evidencias/01-grafana-hpa-carga.png)
 
 | Outros SLI | SLO proposto | Medido |
 |---|---|---|
-| Processamento de mensagens RabbitMQ, p95 | ≤ 500 ms | 298 ms ✓, ao recuperar da F3 (inclui os eventos de domínio) |
-| Reservas acima da capacidade | 0 | 0 ✓: 30 comandos para 2 slots, 2 réplicas, PostgreSQL → 2 `APPROVED`, 28 `SLOT_UNAVAILABLE` |
-| Réplicas do HPA sob carga | 2 → até 5, com CPU > 60% | 2 → 4 → 5 ✓ |
+| Processamento de mensagens RabbitMQ, p95 (inclui os eventos de domínio) | ≤ 500 ms | Ao recuperar da F3: 298 ms ✓ em 26/12 e **1 318 ms ✗** em 27/12 |
+| Reservas acima da capacidade | 0 | 0 ✓ nos dois dias: 30 comandos para 2 slots, 2 réplicas, PostgreSQL → 2 `APPROVED`, 28 `SLOT_UNAVAILABLE` |
+| Réplicas do HPA sob carga | 2 → até 5, com CPU > 60% | 2 → 4 → 5 e 2 → 3 → 4 → 5 ✓ |
 
-**Resultado no cliente:** 25 205 pedidos REST, 98,36% com sucesso. Houve 2 timeouts, e 412 pedidos não chegaram a ser enviados porque já havia 200 à espera. No gRPC, 2 400 chamadas, todas com sucesso.
-
-**Escalada do HPA**
+**Escalada do HPA em 27/12**
 
 | Hora | CPU (% do *request*) | Réplicas | Prontas |
 |---|:-:|:-:|:-:|
-| 12:36:47 (início) | 10% | 2 | 2 |
-| 12:37:44 | 115% | 2 | 2 |
-| 12:38:03 | 115% | 4 | 2 |
-| 12:38:31 | 200% | 5 | 2 |
-| 12:39:01 | 188% | 5 | 4 |
-| 12:39:30 | 198% | 5 | 5 |
-| 12:40:55 (fim) | 42% | 5 | 5 |
+| 18:41:22 (início) | 30% | 2 | 2 |
+| 18:42:21 | 79% | 2 | 2 |
+| 18:42:38 | 109% | 3 | 2 |
+| 18:42:55 | 100% | 4 | 2 |
+| 18:43:28 | 124% | 4 | 4 |
+| 18:44:19 | 70% | 5 | 4 |
+| 18:44:53 | 58% | 5 | 5 |
+| 18:45:27 (fim) | 67% | 5 | 5 |
 
-**Análise.** Com 5 réplicas quentes, os SLOs cumprem-se. Falham durante a escalada: as 2 réplicas iniciais ficaram no limite de CPU durante quase 2 minutos, porque o HPA demorou a reagir e cada pod levou cerca de 1 minuto a ficar pronto. As ligações à BD também esgotaram (até 156 pedidos à espera de uma).
+**Análise.** Os SLOs de latência cumpriram-se no segundo teste, mas não no primeiro: **não há margem garantida neste ambiente.** Em 26/12, as 2 réplicas iniciais ficaram no limite de CPU durante a escalada (até 200% do *request*) e houve até 156 pedidos à espera de uma ligação à BD. Em 27/12, o CPU não passou de 132% e não houve pedidos à espera. A causa da diferença não foi isolada: o aquecimento foi mais longo e a memória livre no portátil era outra.
+Nos dois casos, os pods novos demoraram entre 30 s e 1 min a ficar prontos, e é nesse intervalo que o serviço está mais exposto.
 Melhorias possíveis, por testar: `minReplicas: 3`, limite de CPU mais alto (o arranque da JVM é o que mais consome) ou um alvo do HPA abaixo de 60%.
 
 Consultas Prometheus (no dashboard do Grafana, com janelas de 30 s):
@@ -89,32 +93,50 @@ histogram_quantile(0.95, sum by (le) (rate(spring_rabbit_listener_seconds_bucket
 
 Comportamento esperado: os comandos T2 acumulam-se na fila durável e são processados no regresso. As chamadas REST e gRPC falham, e o circuit breaker do `flight-ops` deve abrir. A saga só espera se o seu prazo for maior do que a falha.
 
-Medido em 2026-12-26 com `./t2.sh f3`, em `k8s/airport-routes/local/`: 0 réplicas durante 121 s, com um comando T2 por segundo, e depois 2 réplicas.
+Medido com `./t2.sh f3`, em `k8s/airport-routes/local/`: 0 réplicas durante 121 s, com um comando T2 por segundo, e depois 2 réplicas.
 
-| Medida | Resultado |
-|---|---|
-| Comandos enviados durante a falha | 120 |
-| Na fila `sfo.t2.reserve.commands` no fim da falha | 120 |
-| Respostas depois do regresso | 120 `APPROVED`, nenhuma perdida |
-| Última resposta | 65 s depois da ordem de repor, incluindo o arranque dos pods |
-| REST e gRPC, num período de 200 s que inclui a falha | cerca de 90% dos pedidos falharam (timeout ou ligação recusada) |
+| Medida | 26/12 | 27/12 |
+|---|---|---|
+| Comandos enviados durante a falha | 120 | 120 |
+| Na fila `sfo.t2.reserve.commands` no fim da falha | 120 | 120 |
+| Respostas depois do regresso | 120 `APPROVED` | 120 `APPROVED` |
+| Última resposta depois da ordem de repor, incluindo o arranque dos pods | 65 s | 90 s |
+| Pedidos REST e gRPC falhados, em 200 s que incluem a falha | cerca de 90% | 95,6% e 98,1% |
+
+Nenhum comando se perdeu.
+
+![Grafana: F3](evidencias/02-grafana-f3-falha-2min.png)
 
 A fila durável protege a saga; as chamadas síncronas não têm essa proteção. É por isso que o circuit breaker do `flight-ops` é necessário.
 O orquestrador foi simulado: falta repetir a F3 com o `flight-ops-service`, para ver o circuit breaker a abrir e as sagas a terminar.
 
 ### D1 — troca Blue-Green sob carga
 
-Medido em 2026-12-26 com `./bluegreen.sh`: blue → green → blue (rollback), com 20 pedidos REST e 10 chamadas gRPC por segundo. As duas cores usavam a mesma imagem.
+Medido com `./bluegreen.sh`: blue → green → blue (rollback), com 20 pedidos REST e 10 chamadas gRPC por segundo. As duas cores usavam a mesma imagem.
 
-| | Sem aquecimento | Com aquecimento |
-|---|:-:|:-:|
-| Pedidos REST com sucesso | 82,17% de 3 000 | **99,70% de 4 000** |
-| Chamadas gRPC com sucesso | 67,93% de 1 500 | **99,80% de 2 000** |
-| REST p95 | 6 355 ms | 141 ms |
-| gRPC p95 | 6 169 ms | 2 177 ms |
+| | 26/12, sem aquecimento | 26/12, com aquecimento | 27/12, com aquecimento |
+|---|:-:|:-:|:-:|
+| Pedidos REST com sucesso | 82,17% de 3 000 | 99,70% de 4 000 | **100% de 4 000** |
+| Chamadas gRPC com sucesso | 67,93% de 1 500 | 99,80% de 2 000 | **100% de 2 000** |
+| REST p95 | 6 355 ms | 141 ms | 35 ms |
+| gRPC p95 | 6 169 ms | 2 177 ms | 22 ms |
 
 O pod fica *ready* antes de estar rápido: uma JVM acabada de arrancar, com 0,5 CPU, não aguenta logo o tráfego todo. Por isso, cada cor recebe pedidos de aquecimento durante 45 s antes da troca (no primeiro teste, a própria blue também estava fria).
-**Não é uma troca sem falhas:** mesmo com aquecimento, falharam 12 pedidos REST e 4 gRPC, por timeout. Não foi apurado em que momento da troca ocorreram.
+**A troca sem falhas foi conseguida, mas não é garantida:** em 26/12, com aquecimento, falharam 12 pedidos REST e 4 gRPC, por timeout. Em 27/12 não falhou nenhum, com o HPA a ter já levado blue a 5 réplicas antes da troca.
+
+![Grafana: Blue-Green](evidencias/06-grafana-blue-green.png)
+
+### Traces no Jaeger
+
+Comando T2 recebido da fila e resposta publicada, no mesmo trace:
+
+![Jaeger: trace do T2](evidencias/04-jaeger-trace-t2.png)
+
+Pedido REST, com a validação do token e da autorização:
+
+![Jaeger: trace REST](evidencias/05-jaeger-trace-rest.png)
+
+Pesquisa dos comandos T2 no fim da F3: [03-jaeger-pesquisa.png](evidencias/03-jaeger-pesquisa.png). Resultados em bruto de 27/12: [resultados-2026-12-27.txt](evidencias/resultados-2026-12-27.txt).
 
 ## 6. Coreografia GAUM (WP1 b) — só desenho
 
@@ -210,7 +232,6 @@ Condições do teste:
 `[PENDENTE — medir em execução real]`
 - Saga completa com o `aircraft-service` real, depois de corrigido o formato do T3
 - F3 com o `flight-ops-service` real: circuit breaker a abrir e sagas a terminar
-- Capturas do Grafana e do Jaeger
 - Pesquisa dos logs JSON no Loki, que não faz parte do ambiente local
 
 `[PENDENTE — grupo]`

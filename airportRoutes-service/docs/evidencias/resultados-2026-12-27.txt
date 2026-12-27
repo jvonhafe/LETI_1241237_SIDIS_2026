@@ -1,0 +1,70 @@
+== Carga com HPA (./load.sh hpa 120)
+inicio 2026-12-27 18:41:22
+18:41:22 cpu: 30%/60% replicas=2 prontas=2
+18:41:31 cpu: 30%/60% replicas=2 prontas=2
+18:41:39 cpu: 5%/60% replicas=2 prontas=2
+18:41:48 cpu: 26%/60% replicas=2 prontas=2
+18:41:56 cpu: 26%/60% replicas=2 prontas=2
+18:42:04 cpu: 63%/60% replicas=2 prontas=2
+18:42:13 cpu: 63%/60% replicas=2 prontas=2
+18:42:21 cpu: 79%/60% replicas=2 prontas=2
+18:42:29 cpu: 79%/60% replicas=2 prontas=2
+18:42:38 cpu: 109%/60% replicas=3 prontas=2
+18:42:46 cpu: 109%/60% replicas=3 prontas=2
+18:42:55 cpu: 100%/60% replicas=4 prontas=2
+18:43:03 cpu: 132%/60% replicas=4 prontas=2
+18:43:11 cpu: 132%/60% replicas=4 prontas=2
+18:43:20 cpu: 124%/60% replicas=4 prontas=3
+18:43:28 cpu: 124%/60% replicas=4 prontas=4
+18:43:37 cpu: 102%/60% replicas=4 prontas=4
+18:43:45 cpu: 102%/60% replicas=4 prontas=4
+18:43:53 cpu: 95%/60% replicas=4 prontas=4
+18:44:02 cpu: 95%/60% replicas=4 prontas=4
+18:44:10 cpu: 122%/60% replicas=4 prontas=4
+18:44:19 cpu: 70%/60% replicas=5 prontas=4
+18:44:28 cpu: 70%/60% replicas=5 prontas=4
+18:44:36 cpu: 55%/60% replicas=5 prontas=4
+18:44:45 cpu: 55%/60% replicas=5 prontas=4
+18:44:53 cpu: 58%/60% replicas=5 prontas=5
+18:45:02 cpu: 58%/60% replicas=5 prontas=5
+18:45:10 cpu: 56%/60% replicas=5 prontas=5
+18:45:19 cpu: 67%/60% replicas=5 prontas=5
+18:45:27 cpu: 67%/60% replicas=5 prontas=5
+fim 18:45:27
+REST: 25205 pedidos (105.0/s), sucesso 100.000%, erros {}
+REST: p50 4 ms, p95 62 ms, p99 97 ms, max 2584 ms
+gRPC: 2400 pedidos (10.0/s), sucesso 100.000%, erros {}
+gRPC: p50 3 ms, p95 7 ms, p99 94 ms, max 293 ms
+
+== F3 (./t2.sh f3)
+inicio 2026-12-27 18:46:25
+Carga iniciada (steady, 20 pedidos/s). Resultado: kubectl logs -f job/load
+18:46:34 serviço em baixo
+18:48:35 a repor após 121 s; enviados 120; na fila: sfo.t2.reserve.commands 120
+respostas: 120 de 120; {APPROVED=120}
+última resposta 90,1 s depois da ordem de repor
+OK
+fim 18:50:06
+job.batch/load condition met
+REST: 4000 pedidos (20.0/s), sucesso 4.375%, erros {ConnectException=37, HttpConnectTimeoutException=3629, HttpTimeoutException=139, IOException=5, SSLHandshakeException=15}
+REST: p50 6248 ms, p95 9372 ms, p99 9822 ms, max 9981 ms
+gRPC: 2000 pedidos (10.0/s), sucesso 1.950%, erros {ConnectException=38, HttpConnectTimeoutException=1796, HttpTimeoutException=127}
+gRPC: p50 8071 ms, p95 9871 ms, p99 9902 ms, max 9902 ms
+
+== Blue-Green (./bluegreen.sh)
+inicio 2026-12-27 18:50:28
+deployment "airport-routes-service-blue" successfully rolled out
+18:52:14 blue aquecido
+18:52:15 Service e HPA apontam para blue
+Carga iniciada (steady, 20 pedidos/s). Resultado: kubectl logs -f job/load
+deployment "airport-routes-service-green" successfully rolled out
+18:54:37 green aquecido
+18:54:37 Service e HPA apontam para green
+18:55:07 Service e HPA apontam para blue
+18:55:07 rollback feito
+18:55:18 green desligado
+REST: 4000 pedidos (20.0/s), sucesso 100.000%, erros {}
+REST: p50 8 ms, p95 35 ms, p99 86 ms, max 2708 ms
+gRPC: 2000 pedidos (10.0/s), sucesso 100.000%, erros {}
+gRPC: p50 6 ms, p95 22 ms, p99 38 ms, max 145 ms
+fim 18:55:40
