@@ -58,7 +58,7 @@ public class AircraftModelController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'BACKOFFICE', 'ATCC')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'BACKOFFICE', 'ATCC', 'SERVICE')")
     public List<AircraftModelReadModel> getAllModels() {
         return modelReadRepository.findAll();
     }
@@ -92,14 +92,14 @@ public class AircraftModelController {
 
     @Operation(summary = "Top 5 Modelos Mais Utilizados")
     @GetMapping("/top5")
-    @PreAuthorize("hasAnyRole('ADMIN', 'BACKOFFICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'AUDITOR', 'BACKOFFICE')")
     public ResponseEntity<List<AircraftModelUtilizationDTO>> getTop5MostUtilized() {
         List<AircraftModelUtilizationDTO> top5 = getTop5UtilizedModelsUseCase.execute();
         return ResponseEntity.ok(top5);
     }
 
     @GetMapping("/availability")
-    //@PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'SERVICE')")
     public ResponseEntity<FleetAvailabilityDTO> getFleetAvailability(
             @RequestParam(defaultValue = "false") boolean localOnly,
             @RequestHeader(value = "Authorization", required = false) String authHeader) { // <-- CAPTURA O TOKEN
@@ -110,7 +110,7 @@ public class AircraftModelController {
 
     @Operation(summary = "Calcular Horas Operacionais")
     @GetMapping("/operational-hours")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'ATCC')")
     public ResponseEntity<List<AircraftOperationalHoursDTO>> getOperationalHours() {
         List<AircraftOperationalHoursDTO> hours = calculateFleetOperationalHoursUseCase.execute();
         return ResponseEntity.ok(hours);

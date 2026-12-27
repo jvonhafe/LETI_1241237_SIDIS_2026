@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aircraft-service
+  labels:
+    app: aircraft-service
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: aircraft-service
+  template:
+    metadata:
+      labels:
+        app: aircraft-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "18081"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: aircraft-service
+          image: ghcr.io/<ORG>/aircraft-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 8081
+            - name: management
+              containerPort: 18081
+          envFrom:
+            - configMapRef:
+                name: aircraft-service-config
+            - secretRef:
+                name: aircraft-service-secret
+          volumeMounts:
+            - name: tls-certs
+              mountPath: /etc/aisafe/tls
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 18081
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 18081
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 18081
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "384Mi"
+            limits:
+              cpu: "500m"
+              memory: "768Mi"
+      volumes:
+        - name: tls-certs
+          secret:
+            secretName: aircraft-service-tls

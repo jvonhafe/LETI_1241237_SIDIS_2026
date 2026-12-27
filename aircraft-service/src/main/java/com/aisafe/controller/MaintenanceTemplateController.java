@@ -24,7 +24,7 @@ public class MaintenanceTemplateController {
     }
 
     @Operation(summary = "Criar Template de Manutenção")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_TECH')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_ENGINEER', 'MAINTENANCE_TECH')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public MaintenanceTemplate createTemplate(@Valid @RequestBody MaintenanceTemplate template) {

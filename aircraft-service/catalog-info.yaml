@@ -1,0 +1,19 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: aircraft-service
+  description: AISafe Aircraft Fleet & Maintenance microservice (Event Sourcing + Saga SFO T3)
+  annotations:
+    github.com/project-slug: isep/leti-1241237-sidis-2026
+spec:
+  type: service
+  lifecycle: production
+  owner: group-3
+  system: aisafe-flight-management
+  providesApis:
+    - aircraft-api-v1
+    - aircraft-api-v3
+  dependsOn:
+    - resource:aircraft-db
+    - resource:rabbitmq
+    - resource:keycloak

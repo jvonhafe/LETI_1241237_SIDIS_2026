@@ -48,21 +48,21 @@ public class MaintenanceRecordController {
 
     @Operation(summary = "US217 - Criar e Categorizar Registro de Manutenção")
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_TECH')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_ENGINEER', 'MAINTENANCE_TECH')")
     @ResponseStatus(HttpStatus.CREATED)
     public MaintenanceRecord createRecord(@Valid @RequestBody MaintenanceRecord record) {
         return scheduleMaintenanceUseCase.execute(record);
     }
 
     @Operation(summary = "Listar Registos de Manutenção por Aeronave")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_TECH')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'MAINTENANCE_TECH')")
     @GetMapping("/aircraft/{registration}")
     public List<MaintenanceReadModel> recordsForAircraft(@PathVariable String registration) {
         return maintenanceService.recordsForAircraft(registration);
     }
 
     @Operation(summary = "Ver Total de Horas de Manutenção de uma Aeronave")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'ATCC')")
     @GetMapping("/aircraft/{registration}/hours")
     public Map<String, Object> totalHoursForAircraft(@PathVariable String registration) {
         return Map.of(
@@ -72,6 +72,7 @@ public class MaintenanceRecordController {
     }
 
     @Operation(summary = "Ver Total de Horas de Manutenção da Frota")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'ATCC')")
     @GetMapping("/fleet/hours")
     public Map<String, Object> totalHoursForFleet() {
         return Map.of(
@@ -81,7 +82,7 @@ public class MaintenanceRecordController {
     }
 
     @Operation(summary = "Completar Registo de Manutenção")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_TECH')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_ENGINEER', 'MAINTENANCE_TECH')")
     @PatchMapping("/{recordId}/complete")
     public MaintenanceRecord completeRecord(
             @PathVariable String recordId,
@@ -96,7 +97,7 @@ public class MaintenanceRecordController {
     //us18 a us22
 
     @Operation(summary = "US218 - Pesquisar Registos (Paginação)")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_TECH')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'MAINTENANCE_TECH')")
     @GetMapping("/search")
     public Page<MaintenanceRecord> searchRecords(
             @RequestParam(required = false) String aircraft,
@@ -108,35 +109,35 @@ public class MaintenanceRecordController {
     }
 
     @Operation(summary = "US219 - Ver Manutenções em Curso (Paginação)")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_SUPERVISOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'MAINTENANCE_SUPERVISOR')")
     @GetMapping("/ongoing")
     public Page<MaintenanceRecord> getOngoingActivities(Pageable pageable) {
         return queryService.getOngoingActivities(pageable);
     }
 
     @Operation(summary = "US220 - Custos de Manutenção por Aeronave")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'AUDITOR', 'ATCC')")
     @GetMapping("/reports/costs/aircraft")
     public List<Map<String, Object>> getCostsPerAircraft() {
         return queryService.getCostsPerAircraft();
     }
 
     @Operation(summary = "US220 - Custos de Manutenção por Modelo")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'AUDITOR', 'ATCC')")
     @GetMapping("/reports/costs/model")
     public List<Map<String, Object>> getCostsPerModel() {
         return queryService.getCostsPerModel();
     }
 
     @Operation(summary = "US221 - Tempo Médio de Resolução (Turnaround)")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_SUPERVISOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'MAINTENANCE_SUPERVISOR')")
     @GetMapping("/reports/turnaround-time")
     public List<Map<String, Object>> getTurnaroundTime() {
         return queryService.getAverageTurnaroundTime();
     }
 
     @Operation(summary = "US222 - Alertas de Manutenção Planeada")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'MAINTENANCE_ENGINEER', 'AUDITOR', 'ATCC')")
     @GetMapping("/alerts")
     public List<Map<String, Object>> getMaintenanceAlerts() {
         return List.of(Map.of(
