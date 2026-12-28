@@ -14,7 +14,7 @@ Substitui, para este serviço, o que o `docs/SECURITY.md` da raiz descreve (segu
 - `legacy` existe só para desenvolvimento local, enquanto o grupo não tem o Keycloak. **Não usar em K8s.**
 - Um valor desconhecido impede o arranque.
 - No modo `keycloak`, as roles vêm de `realm_access.roles`. Só são aceites `ADMIN`, `FLIGHT_PLANNER`, `MAINTENANCE_ENGINEER`, `AUDITOR` e `SERVICE`; as roles do P2 são ignoradas.
-- O Keycloak precisa de um *audience mapper* que ponha `airport-routes-service` no `aud`. Sem ele, todos os pedidos dão 401.
+- O Keycloak precisa de um *audience mapper* que ponha no `aud` o valor de `AISAFE_AUTH_AUDIENCE` (em K8s, `aisafe-api`). Sem ele, todos os pedidos dão 401.
 
 ## 2. Autorização
 
