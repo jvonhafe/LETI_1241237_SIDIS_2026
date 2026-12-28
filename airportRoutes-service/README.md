@@ -63,7 +63,7 @@ Para repor os dados, para o serviço e apaga `data/airport_routes_service.mv.db`
 | `AISAFE_SECURITY_MODE` | `keycloak` | `legacy` só em dev |
 | `AISAFE_AUTH_ISSUER_URI` | `http://localhost:8080/realms/aisafe` | igual ao `iss` dos tokens |
 | `AISAFE_AUTH_JWK_SET_URI` | `<issuer>/protocol/openid-connect/certs` | |
-| `AISAFE_AUTH_AUDIENCE` | `airport-routes-service` | tem de vir no `aud` |
+| `AISAFE_AUTH_AUDIENCE` | `airport-routes-service` | tem de vir no `aud`; em K8s é `aisafe-api`, comum ao grupo |
 | `AISAFE_JWT_SECRET`, `AISAFE_AUTH_URL`, `AISAFE_SVC_AIRPORTS_SECRET` | valores de dev | `auth-service` (transição) |
 | `SERVER_SSL_KEYSTORE`, `AISAFE_TLS_TRUSTSTORE`, `AISAFE_KEYSTORE_PASSWORD` | certificados de dev | PKCS12, alias `aisafe`, a mesma password nos dois |
 | `SERVER_SSL_CLIENT_AUTH` | `none` | `need` = mTLS no REST |

@@ -46,8 +46,8 @@ cat > realm.json <<JSON
 {"realm":"aisafe","enabled":true,"accessTokenLifespan":3600,
  "roles":{"realm":[{"name":"ADMIN"},{"name":"FLIGHT_PLANNER"},{"name":"MAINTENANCE_ENGINEER"},{"name":"AUDITOR"},{"name":"SERVICE"}]},
  "clients":[{"clientId":"aisafe-cli","enabled":true,"publicClient":true,"directAccessGrantsEnabled":true,"standardFlowEnabled":false,
-   "protocolMappers":[{"name":"aud-airport-routes","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper",
-     "config":{"included.custom.audience":"airport-routes-service","access.token.claim":"true"}}]}],
+   "protocolMappers":[{"name":"aud-aisafe-api","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper",
+     "config":{"included.custom.audience":"aisafe-api","access.token.claim":"true"}}]}],
  "users":[$(for u in admin:ADMIN planner:FLIGHT_PLANNER auditor:AUDITOR service:SERVICE; do
    printf '%s{"username":"%s","enabled":true,"emailVerified":true,"email":"%s@aisafe.test","firstName":"%s","lastName":"Teste","credentials":[{"type":"password","value":"%s"}],"realmRoles":["%s"]}' \
      "${sep:-}" "${u%%:*}" "${u%%:*}" "${u%%:*}" "$USER_PASSWORD" "${u##*:}"; sep=,; done)]}

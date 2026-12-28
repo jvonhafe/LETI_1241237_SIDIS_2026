@@ -237,12 +237,11 @@ Condições do teste:
 `[PENDENTE — grupo]`
 - **Formato do T3:** o `flight-ops-service` envia `scheduledDeparture` e `scheduledArrival`, e o `aircraft-service` exige `departureTimeUtc` e `arrivalTimeUtc`. Na resposta, um lê `commandType`, `approved` e `reason`, e o outro envia `step`, `status`, `reasonCode` e `reasonMessage`. Enquanto não coincidirem, a saga não passa do T3
 - **Arranque do `flight-ops-service`:** no `pom.xml`, `jakarta.annotation-api` está como `optional` e fica fora do `.jar`, que falha com `NoClassDefFoundError`
-- **Keycloak no `flight-ops-service`:** ainda valida tokens HS256 do P2 e reenvia-os por gRPC. Em modo `keycloak`, este serviço recusa-os (`UNAUTHENTICATED`)
 - **mTLS no cliente gRPC do `flight-ops-service`:** falta carregar a CA comum e apresentar um certificado de cliente
 - `sfo.t3.replies`: o `aircraft-service` declara-a sem argumentos e o `flight-ops-service` com DLX. No mesmo broker, o segundo a arrancar recebe `PRECONDITION_FAILED`. Os dois têm de usar a mesma declaração
 - `sfo.t2.replies.dlq`: nenhum serviço declara uma fila para esta routing key, por isso as respostas que o `flight-ops-service` rejeitar perdem-se
-- Keycloak: realm, *audience mapper*, roles, emissor dos tokens `SERVICE`
-- CA comum e secret `airport-routes-tls` (os certificados e o realm do ambiente local são só de teste)
+- Testar este serviço com o realm do grupo (`k8s/keycloak/aisafe-realm.json`, *audience* `aisafe-api`): até agora só foi testado com o realm do ambiente local
+- Testar com a CA do grupo: `APPLY=1 ./k8s/pki/generate-pki.sh` cria o secret `airport-routes-tls`. O `create-k8s-secrets.sh` cria-o com outro nome (`airport-routes-service-tls`), que este deployment não usa
 - `<ORG>` da imagem em `k8s/airport-routes/deployment.yaml`
 - Atualizar o `docs/SECURITY.md` da raiz, que ainda descreve o P2
 
