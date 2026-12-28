@@ -12,3 +12,5 @@ k8s/**/secret.yaml
 *.mv.db
 *.trace.db
 *.lock.db
+
+**/target/

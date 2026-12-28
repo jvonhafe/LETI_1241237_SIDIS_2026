@@ -28,13 +28,25 @@ spec:
         fsGroup: 10001
       containers:
         - name: flight-ops-service
-          image: ghcr.io/<ORG>/flight-ops-service:latest
+          image: flight-ops-service:local
           imagePullPolicy: IfNotPresent
           ports:
             - name: https
               containerPort: 8083
             - name: management
               containerPort: 18083
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Dio.grpc.netty.shaded.io.netty.handler.ssl.noOpenSsl=true -Dio.grpc.netty.shaded.io.netty.handler.ssl.openssl.useTasks=false -Dio.grpc.netty.shaded.io.netty.noUnsafe=true"
+            - name: SPRING_RABBITMQ_SSL_TRUST_STORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: flight-ops-service-secret
+                  key: AISAFE_KEYSTORE_PASSWORD
+            - name: SPRING_RABBITMQ_SSL_VERIFY_HOSTNAME
+              value: "false"
+            - name: MANAGEMENT_SERVER_SSL_ENABLED
+              value: "false"
           envFrom:
             - configMapRef:
                 name: flight-ops-service-config
@@ -49,7 +61,7 @@ spec:
               path: /actuator/health/liveness
               port: 18083
             periodSeconds: 5
-            failureThreshold: 36
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
@@ -65,7 +77,7 @@ spec:
               cpu: "250m"
               memory: "384Mi"
             limits:
-              cpu: "500m"
+              cpu: "1000m"
               memory: "768Mi"
       volumes:
         - name: tls-certs
