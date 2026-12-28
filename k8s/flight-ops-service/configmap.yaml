@@ -19,4 +19,4 @@ data:
   SERVER_SSL_CLIENT_AUTH: "need"
   AISAFE_TLS_TRUSTSTORE: "file:/etc/aisafe/tls/truststore.p12"
   AISAFE_SECURITY_MODE: "keycloak"
-  AISAFE_AUTH_AUDIENCE: "flight-ops-service"
+  AISAFE_AUTH_AUDIENCE: "aisafe-api"

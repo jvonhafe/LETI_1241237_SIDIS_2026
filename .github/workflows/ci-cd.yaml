@@ -1,112 +1,78 @@
-name: AISafe CI/CD Pipeline
+name: AISafe CI/CD
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
+    tags: ["assignment3-*"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_PREFIX: ${{ github.repository }}
 
 jobs:
-  # ------------------------------------------------------------------
-  # 1. Build, Testes Unitários e Pact (em paralelo para os 3 serviços)
-  # ------------------------------------------------------------------
+  # 1. Build + testes unitários + testes de contrato Pact (correm dentro de `mvn verify`)
   build-and-test:
     name: Build & Test (${{ matrix.service }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        service:
-          - aircraft-service
-          - airportRoutes-service
-          - flight-ops-service
-
+        include:
+          - { service: aircraft-service,       dir: aircraft-service }
+          - { service: airport-routes-service, dir: airportRoutes-service/demo }
+          - { service: flight-ops-service,     dir: flight-ops-service }
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-          cache: 'maven'
-
-      - name: Make mvnw executable (if present)
-        working-directory: ${{ matrix.service }}
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: mvn verify (unit + Pact)
+        working-directory: ${{ matrix.dir }}
         run: |
-          if [ -f "./mvnw" ]; then chmod +x ./mvnw; fi
-
-      - name: Build & Run Unit Tests
-        working-directory: ${{ matrix.service }}
-        run: |
-          if [ -f "./mvnw" ]; then
-            ./mvnw -B clean verify
-          else
-            mvn -B clean verify
-          fi
-
-      - name: Run Pact Verification (if configured)
-        working-directory: ${{ matrix.service }}
-        run: |
-          if grep -qi "pact" pom.xml; then
-            echo "Pact plugin detected in ${{ matrix.service }}"
-            if [ -f "./mvnw" ]; then
-              ./mvnw -B pact:verify || true
-            else
-              mvn -B pact:verify || true
-            fi
-          else
-            echo "No Pact plugin configured yet in ${{ matrix.service }} — skipping."
-          fi
-
+          if [ -f ./mvnw ]; then chmod +x ./mvnw && ./mvnw -B clean verify; else mvn -B clean verify; fi
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-reports-${{ matrix.service }}
-          path: ${{ matrix.service }}/target/surefire-reports/
+          path: ${{ matrix.dir }}/target/surefire-reports/
           if-no-files-found: ignore
 
-  # ------------------------------------------------------------------
-  # 2. Validação da Coleção Postman (Newman)
-  # ------------------------------------------------------------------
-  api-security-tests:
-    name: Newman Security Collection
-    needs: build-and-test
+  # 2. Coleção Postman: validação estática (a execução real exige o cluster - ver README, secção Newman)
+  api-collection-check:
+    name: Postman collection check
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install Newman
-        run: npm install -g newman
-
-      - name: Validate & Run Postman Collection
+      - uses: actions/checkout@v4
+      - name: JSON válido e sem segredos
         run: |
-          if [ -f "docs/aisafe-security.postman_collection.json" ]; then
-            newman run docs/aisafe-security.postman_collection.json --bail || echo "::warning::Newman tests require running cluster/services (Keycloak + microservices)."
-          else
-            echo "::warning::Collection docs/aisafe-security.postman_collection.json not found."
+          set -e
+          for f in docs/*.postman_collection.json docs/*.postman_environment.json; do
+            jq -e . "$f" > /dev/null && echo "OK $f"
+          done
+          # passwords/secrets nunca no repositório (os valores têm de vir vazios ou como {{variável}})
+          if grep -nE '"(password|client_secret|secret)"\s*:\s*"[^{"][^"]*"' docs/*.postman_*.json; then
+            echo "::error::Há segredos em claro na coleção/ambiente Postman"; exit 1
+          fi
+          if jq -e '.. | objects | select(.key? and (.key|test("^(pwd_|svc_secret)")) and (.value != "" )) ' docs/*.postman_environment.json > /dev/null 2>&1; then
+            echo "::error::O ambiente Postman tem passwords preenchidas"; exit 1
           fi
 
-  # ------------------------------------------------------------------
-  # 3. Build & Push de Imagens Docker para o GHCR (apenas em main)
-  # ------------------------------------------------------------------
+  # 3. Imagens para o GHCR (só em main ou tag); ignora serviços sem Dockerfile (e avisa)
   docker-build-push:
-    name: Docker Build & Push (${{ matrix.service }})
+    name: Docker (${{ matrix.service }})
     needs: build-and-test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -114,61 +80,60 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service:
-          - aircraft-service
-          - airportRoutes-service
-          - flight-ops-service
-
+        include:
+          - { service: aircraft-service,       dir: aircraft-service }
+          - { service: airport-routes-service, dir: airportRoutes-service/demo }
+          - { service: flight-ops-service,     dir: flight-ops-service }
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+      - uses: actions/checkout@v4
+      - name: Dockerfile existe?
+        id: df
+        run: |
+          if [ -f "${{ matrix.dir }}/Dockerfile" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::warning::${{ matrix.service }} não tem Dockerfile - imagem não publicada"; fi
+      - name: Nome da imagem em minúsculas (exigência do GHCR)
+        id: img
+        run: echo "name=${REGISTRY}/${GITHUB_REPOSITORY,,}/${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+        if: steps.df.outputs.ok == 'true'
+      - uses: docker/login-action@v3
+        if: steps.df.outputs.ok == 'true'
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+      - uses: docker/build-push-action@v5
+        if: steps.df.outputs.ok == 'true'
         with:
-          context: ./${{ matrix.service }}
+          context: ./${{ matrix.dir }}
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:latest
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:${{ github.sha }}
+            ${{ steps.img.outputs.name }}:latest
+            ${{ steps.img.outputs.name }}:${{ github.sha }}
 
-  # ------------------------------------------------------------------
-  # 4. Validação de Manifests & Deploy Kubernetes
-  # ------------------------------------------------------------------
+  # 4. Validação offline dos manifests (kubeconform) + deploy opcional
   k8s-validate-and-deploy:
-    name: K8s Validate & Deploy
+    name: K8s validate & deploy
     needs: docker-build-push
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up kubectl
-        uses: azure/setup-kubectl@v4
-
-      - name: Validate K8s manifests (client dry-run)
+      - uses: actions/checkout@v4
+      - name: Instalar kubeconform
         run: |
-          if [ -d "k8s" ]; then
-            find k8s -name "*.yaml" -o -name "*.yml" | xargs -r -I{} kubectl apply --dry-run=client -f {}
-          fi
-
-      - name: Deploy to Kubernetes (when KUBE_CONFIG is configured)
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          sudo mv kubeconform /usr/local/bin/
+      - name: Validar manifests (sem cluster)
+        run: |
+          find k8s -type f \( -name '*.yaml' -o -name '*.yml' \) -not -path '*/local/*' -not -path '*/blue-green/*' -print0 \
+            | xargs -0 kubeconform -strict -ignore-missing-schemas -summary
+      - uses: azure/setup-kubectl@v4
+        if: vars.ENABLE_K8S_DEPLOY == 'true'
+      - name: Deploy (só com ENABLE_K8S_DEPLOY=true e secret KUBE_CONFIG)
         if: vars.ENABLE_K8S_DEPLOY == 'true'
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
         run: |
-          mkdir -p ~/.kube
-          echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
-          kubectl apply -n aisafe -R -f k8s/
+          mkdir -p ~/.kube && echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+          kubectl apply -f k8s/base/namespace.yaml
+          find k8s -type f -name '*.yaml' -not -path '*/local/*' -not -path '*/blue-green/*' -not -name 'namespace.yaml' | sort \
+            | xargs -I{} kubectl apply -n aisafe -f {}

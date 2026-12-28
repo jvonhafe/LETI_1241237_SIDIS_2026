@@ -1,27 +1,31 @@
 {
   "info": {
-    "_postman_id": "4bc69a06-81a3-4c9d-b6f2-389b55a834c6",
-    "name": "AISafe - Security (HTTPS + JWT + RBAC)",
-    "description": "Pre-requisitos: auth-service (8084 e 8087), aircraft (8081), flight-ops (8083 e 8085), airportRoutes (8082, --server.port=8082) e RabbitMQ (5672) a correr; Postman > Settings > SSL certificate verification OFF. Collection Runner pela ordem das pastas (1 a 8). Cada pedido tem o seu Bearer ao nivel do pedido. A H2 esvazia quando um servico reinicia: repetir tudo desde a pasta 1. Tokens duram 60 min.",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "_exporter_id": "55149996",
-    "_collection_link": "https://go.postman.co/collection/55149996-4bc69a06-81a3-4c9d-b6f2-389b55a834c6?source=collection_link"
+    "_postman_id": "80e277f6-254e-4aaf-b407-70572c75b482",
+    "name": "AISafe A3 - Segurança (Keycloak + RBAC)",
+    "description": "Pré-requisitos: cluster/serviços a correr, Keycloak (realm aisafe) acessível, ambiente 'aisafe-local' com as passwords (nunca no Git). Se os serviços usarem mTLS (client-auth=need) configurar test-client.p12 em Settings > Certificates, ou usar newman --ssl-client-cert. Executar pelas pastas 0, 1 e 2 (os tokens vêm da pasta 0).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "1. Auth (8084)",
+      "name": "0. Keycloak - obter tokens",
       "item": [
         {
-          "name": "Login admin",
+          "name": "Token admin (ADMIN)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
-                  "pm.test(\"Devolve token\", function () { pm.expect(pm.response.json().token).to.be.a(\"string\"); });",
-                  "pm.collectionVariables.set(\"token_admin\", pm.response.json().token);"
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "var tk = pm.response.json().access_token;",
+                  "pm.test(\"Devolve access_token\", function () { pm.expect(tk).to.be.a(\"string\"); });",
+                  "function jwtPayload(t){ var b=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4){b+='=';} return JSON.parse(CryptoJS.enc.Base64.parse(b).toString(CryptoJS.enc.Utf8)); }",
+                  "var p = jwtPayload(tk);",
+                  "pm.test(\"aud contém aisafe-api\", function () { var a = [].concat(p.aud); pm.expect(a).to.include(\"aisafe-api\"); });",
+                  "pm.test(\"iss é o realm aisafe\", function () { pm.expect(p.iss).to.match(/\\/realms\\/aisafe$/); });",
+                  "pm.test(\"realm_access.roles contém ADMIN\", function () { pm.expect(p.realm_access.roles).to.include(\"ADMIN\"); });",
+                  "pm.collectionVariables.set(\"token_admin\", tk);"
                 ]
               }
             }
@@ -31,46 +35,65 @@
               "type": "noauth"
             },
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [],
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Admin#2026\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{kc_client_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "admin",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{pwd_admin}}",
+                  "type": "text"
                 }
-              }
-            },
-            "url": {
-              "raw": "{{auth_url}}/auth/login",
-              "host": [
-                "{{auth_url}}"
-              ],
-              "path": [
-                "auth",
-                "login"
               ]
             },
-            "description": "Guarda o token em token_admin. Sem token no pedido (No Auth)."
+            "url": {
+              "raw": "{{keycloak_url}}/realms/aisafe/protocol/openid-connect/token",
+              "host": [
+                "{{keycloak_url}}"
+              ],
+              "path": [
+                "realms",
+                "aisafe",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            }
           },
           "response": []
         },
         {
-          "name": "Login atcc_user",
+          "name": "Token planner (FLIGHT_PLANNER)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
-                  "pm.test(\"Devolve token\", function () { pm.expect(pm.response.json().token).to.be.a(\"string\"); });",
-                  "pm.collectionVariables.set(\"token_atcc\", pm.response.json().token);"
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "var tk = pm.response.json().access_token;",
+                  "pm.test(\"Devolve access_token\", function () { pm.expect(tk).to.be.a(\"string\"); });",
+                  "function jwtPayload(t){ var b=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4){b+='=';} return JSON.parse(CryptoJS.enc.Base64.parse(b).toString(CryptoJS.enc.Utf8)); }",
+                  "var p = jwtPayload(tk);",
+                  "pm.test(\"aud contém aisafe-api\", function () { var a = [].concat(p.aud); pm.expect(a).to.include(\"aisafe-api\"); });",
+                  "pm.test(\"iss é o realm aisafe\", function () { pm.expect(p.iss).to.match(/\\/realms\\/aisafe$/); });",
+                  "pm.test(\"realm_access.roles contém FLIGHT_PLANNER\", function () { pm.expect(p.realm_access.roles).to.include(\"FLIGHT_PLANNER\"); });",
+                  "pm.collectionVariables.set(\"token_planner\", tk);"
                 ]
               }
             }
@@ -80,46 +103,65 @@
               "type": "noauth"
             },
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [],
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"atcc_user\",\n  \"password\": \"Change#Me2026\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{kc_client_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "planner",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{pwd_planner}}",
+                  "type": "text"
                 }
-              }
-            },
-            "url": {
-              "raw": "{{auth_url}}/auth/login",
-              "host": [
-                "{{auth_url}}"
-              ],
-              "path": [
-                "auth",
-                "login"
               ]
             },
-            "description": "Guarda o token em token_atcc. Sem token no pedido (No Auth)."
+            "url": {
+              "raw": "{{keycloak_url}}/realms/aisafe/protocol/openid-connect/token",
+              "host": [
+                "{{keycloak_url}}"
+              ],
+              "path": [
+                "realms",
+                "aisafe",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            }
           },
           "response": []
         },
         {
-          "name": "Login tech",
+          "name": "Token engineer (MAINTENANCE_ENGINEER)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
-                  "pm.test(\"Devolve token\", function () { pm.expect(pm.response.json().token).to.be.a(\"string\"); });",
-                  "pm.collectionVariables.set(\"token_tech\", pm.response.json().token);"
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "var tk = pm.response.json().access_token;",
+                  "pm.test(\"Devolve access_token\", function () { pm.expect(tk).to.be.a(\"string\"); });",
+                  "function jwtPayload(t){ var b=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4){b+='=';} return JSON.parse(CryptoJS.enc.Base64.parse(b).toString(CryptoJS.enc.Utf8)); }",
+                  "var p = jwtPayload(tk);",
+                  "pm.test(\"aud contém aisafe-api\", function () { var a = [].concat(p.aud); pm.expect(a).to.include(\"aisafe-api\"); });",
+                  "pm.test(\"iss é o realm aisafe\", function () { pm.expect(p.iss).to.match(/\\/realms\\/aisafe$/); });",
+                  "pm.test(\"realm_access.roles contém MAINTENANCE_ENGINEER\", function () { pm.expect(p.realm_access.roles).to.include(\"MAINTENANCE_ENGINEER\"); });",
+                  "pm.collectionVariables.set(\"token_engineer\", tk);"
                 ]
               }
             }
@@ -129,46 +171,65 @@
               "type": "noauth"
             },
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [],
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"tech\",\n  \"password\": \"Change#Me2026\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{kc_client_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "engineer",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{pwd_engineer}}",
+                  "type": "text"
                 }
-              }
-            },
-            "url": {
-              "raw": "{{auth_url}}/auth/login",
-              "host": [
-                "{{auth_url}}"
-              ],
-              "path": [
-                "auth",
-                "login"
               ]
             },
-            "description": "Guarda o token em token_tech. Sem token no pedido (No Auth)."
+            "url": {
+              "raw": "{{keycloak_url}}/realms/aisafe/protocol/openid-connect/token",
+              "host": [
+                "{{keycloak_url}}"
+              ],
+              "path": [
+                "realms",
+                "aisafe",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            }
           },
           "response": []
         },
         {
-          "name": "Login backoffice",
+          "name": "Token auditor (AUDITOR)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
-                  "pm.test(\"Devolve token\", function () { pm.expect(pm.response.json().token).to.be.a(\"string\"); });",
-                  "pm.collectionVariables.set(\"token_backoffice\", pm.response.json().token);"
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "var tk = pm.response.json().access_token;",
+                  "pm.test(\"Devolve access_token\", function () { pm.expect(tk).to.be.a(\"string\"); });",
+                  "function jwtPayload(t){ var b=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4){b+='=';} return JSON.parse(CryptoJS.enc.Base64.parse(b).toString(CryptoJS.enc.Utf8)); }",
+                  "var p = jwtPayload(tk);",
+                  "pm.test(\"aud contém aisafe-api\", function () { var a = [].concat(p.aud); pm.expect(a).to.include(\"aisafe-api\"); });",
+                  "pm.test(\"iss é o realm aisafe\", function () { pm.expect(p.iss).to.match(/\\/realms\\/aisafe$/); });",
+                  "pm.test(\"realm_access.roles contém AUDITOR\", function () { pm.expect(p.realm_access.roles).to.include(\"AUDITOR\"); });",
+                  "pm.collectionVariables.set(\"token_auditor\", tk);"
                 ]
               }
             }
@@ -178,231 +239,106 @@
               "type": "noauth"
             },
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"backoffice\",\n  \"password\": \"Change#Me2026\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{auth_url}}/auth/login",
-              "host": [
-                "{{auth_url}}"
-              ],
-              "path": [
-                "auth",
-                "login"
-              ]
-            },
-            "description": "Guarda o token em token_backoffice. Sem token no pedido (No Auth)."
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "2. Aircraft Models & Fleet (8081)",
-      "item": [
-        {
-          "name": "Registar Modelo",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200, 201]\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"modelId\": \"A320\",\n  \"modelName\": \"A320\",\n  \"manufacturer\": \"Airbus\",\n  \"maxCapacity\": 180,\n  \"fuelCapacity\": 24000,\n  \"maxRange\": 6100,\n  \"cruisingSpeed\": 830\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{aircraft_url}}/aircraft-models",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "aircraft-models"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Atualizar Modelo",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"maxCapacity\": 200,\n  \"fuelCapacity\": 24000,\n  \"maxRange\": 6100,\n  \"cruisingSpeed\": 830\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{aircraft_url}}/aircraft-models/A320",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "aircraft-models",
-                "A320"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Registar Aeronave",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200, 201]\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"registrationNumber\": \"CS-TTO\",\n  \"modelId\": \"A320\",\n  \"manufacturingDate\": \"2020-01-01\",\n  \"status\": \"ACTIVE\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{aircraft_url}}/aircraft",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "aircraft"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Obter Aeronave",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
             "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{kc_client_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "auditor",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{pwd_auditor}}",
+                  "type": "text"
+                }
+              ]
+            },
             "url": {
-              "raw": "{{aircraft_url}}/aircraft/CS-TTO",
+              "raw": "{{keycloak_url}}/realms/aisafe/protocol/openid-connect/token",
               "host": [
-                "{{aircraft_url}}"
+                "{{keycloak_url}}"
               ],
               "path": [
-                "aircraft",
-                "CS-TTO"
+                "realms",
+                "aisafe",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Token serviço flight-ops-service (Client Credentials)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });",
+                  "var tk = pm.response.json().access_token;",
+                  "pm.test(\"Devolve access_token\", function () { pm.expect(tk).to.be.a(\"string\"); });",
+                  "function jwtPayload(t){ var b=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4){b+='=';} return JSON.parse(CryptoJS.enc.Base64.parse(b).toString(CryptoJS.enc.Utf8)); }",
+                  "var p = jwtPayload(tk);",
+                  "pm.test(\"aud contém aisafe-api\", function () { var a = [].concat(p.aud); pm.expect(a).to.include(\"aisafe-api\"); });",
+                  "pm.test(\"iss é o realm aisafe\", function () { pm.expect(p.iss).to.match(/\\/realms\\/aisafe$/); });",
+                  "pm.test(\"realm_access.roles contém SERVICE\", function () { pm.expect(p.realm_access.roles).to.include(\"SERVICE\"); });",
+                  "pm.collectionVariables.set(\"token_service\", tk);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "flight-ops-service",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{svc_secret_flightops}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloak_url}}/realms/aisafe/protocol/openid-connect/token",
+              "host": [
+                "{{keycloak_url}}"
+              ],
+              "path": [
+                "realms",
+                "aisafe",
+                "protocol",
+                "openid-connect",
+                "token"
               ]
             }
           },
@@ -411,804 +347,10 @@
       ]
     },
     {
-      "name": "3. Maintenance (8081)",
+      "name": "1. Fronteira externa (401)",
       "item": [
         {
-          "name": "Criar Maintenance Template",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200, 201]\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"templateId\": \"1\",\n  \"templateName\": \"Revisao Geral\",\n  \"templateType\": \"INSPECTION\",\n  \"applicableAircraftModelIds\": [\n    \"A320\"\n  ],\n  \"checklist\": [\n    \"Inspecao visual\",\n    \"Teste de motores\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{aircraft_url}}/maintenance-templates",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "maintenance-templates"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Criar Maintenance Record",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200, 201]\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"aircraftRegistration\": \"CS-TTO\",\n  \"templateId\": 1\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{aircraft_url}}/maintenance-records",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "maintenance-records"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Listar Registos Aeronave",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{aircraft_url}}/maintenance-records/aircraft/CS-TTO",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "maintenance-records",
-                "aircraft",
-                "CS-TTO"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "4. Airport Routes (8082)",
-      "item": [
-        {
-          "name": "Registar Aeroporto OPO (backoffice)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [201]\", function () { pm.expect(pm.response.code).to.be.oneOf([201]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_backoffice}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"iataCode\": \"OPO\",\n  \"name\": \"Francisco Sa Carneiro\",\n  \"city\": \"Porto\",\n  \"country\": \"Portugal\",\n  \"timezone\": \"Europe/Lisbon\",\n  \"facilities\": [\n    {\n      \"type\": \"TERMINAL\",\n      \"capacity\": 500,\n      \"description\": \"Terminal principal\"\n    }\n  ],\n  \"images\": [\n    {\n      \"imageUrl\": \"https://example.com/opo.jpg\",\n      \"description\": \"Vista exterior\"\n    }\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{routes_url}}/airports/detailed",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "airports",
-                "detailed"
-              ]
-            },
-            "description": "Escrita de aeroportos: ADMIN e BACKOFFICE. Se repetires sem reiniciar o servico, da erro porque o IATA ja existe."
-          },
-          "response": []
-        },
-        {
-          "name": "Registar Aeroporto LIS (admin)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [201]\", function () { pm.expect(pm.response.code).to.be.oneOf([201]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"iataCode\": \"LIS\",\n  \"name\": \"Humberto Delgado\",\n  \"city\": \"Lisboa\",\n  \"country\": \"Portugal\",\n  \"timezone\": \"Europe/Lisbon\",\n  \"facilities\": [\n    {\n      \"type\": \"TERMINAL\",\n      \"capacity\": 800,\n      \"description\": \"Terminal principal\"\n    }\n  ],\n  \"images\": [\n    {\n      \"imageUrl\": \"https://example.com/lis.jpg\",\n      \"description\": \"Vista exterior\"\n    }\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{routes_url}}/airports/detailed",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "airports",
-                "detailed"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Obter Aeroporto OPO (atcc)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_atcc}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/airports/OPO",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "airports",
-                "OPO"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Aeroportos agrupados por pais (admin)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/airports/grouped",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "airports",
-                "grouped"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Criar Rota OPO-LIS (admin)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [201]\", function () { pm.expect(pm.response.code).to.be.oneOf([201]); });",
-                  "var j = pm.response.json();",
-                  "pm.collectionVariables.set(\"route_id\", String(j.id !== undefined ? j.id : (j.routeId !== undefined ? j.routeId : 1)));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"originAirport\": \"OPO\",\n  \"destinationAirport\": \"LIS\",\n  \"estimatedFlightTimeMinutes\": 55,\n  \"minimumRange\": 400,\n  \"minimumCapacity\": 100,\n  \"distanceKm\": 274.0\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{routes_url}}/routes",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "routes"
-              ]
-            },
-            "description": "Guarda o id da rota em route_id. Precisa de OPO e LIS registados antes."
-          },
-          "response": []
-        },
-        {
-          "name": "Atualizar Rota (admin)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"estimatedFlightTimeMinutes\": 60,\n  \"minimumRange\": 400,\n  \"minimumCapacity\": 120,\n  \"distanceKm\": 280.0\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{routes_url}}/routes/{{route_id}}",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "routes",
-                "{{route_id}}"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Historico da Rota (admin)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/routes/{{route_id}}/history",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "routes",
-                "{{route_id}}",
-                "history"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Rotas ativas ordenadas (atcc)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_atcc}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/routes/active/sorted",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "routes",
-                "active",
-                "sorted"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "5. Flight Operations (8083)",
-      "item": [
-        {
-          "name": "1. Criar Voo",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200, 201]\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"flightNumber\": \"TP123\",\n  \"aircraftId\": \"CS-TTO\",\n  \"originAirportId\": \"OPO\",\n  \"destinationAirportId\": \"LIS\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{flight_ops_url}}/flights",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "2. Listar Todos os Voos",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "3. Obter Voo Especifico",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights/TP123",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights",
-                "TP123"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "4. Atualizar Voo",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"aircraftId\": \"CS-TTO\",\n  \"originAirportId\": \"OPO\",\n  \"destinationAirportId\": \"LIS\",\n  \"status\": \"DELAYED\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{flight_ops_url}}/flights/TP123",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights",
-                "TP123"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "5. AGREGACAO (Detalhes do Voo)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
-                  "pm.test(\"aircraftDetails e um objeto (flight-ops chamou o aircraft por HTTPS)\", function () { pm.expect(pm.response.json().aircraftDetails).to.be.an(\"object\"); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights/TP123/details",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights",
-                "TP123",
-                "details"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "6. Apagar Voo",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200, 204]\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 204]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights/TP123",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights",
-                "TP123"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "6. RBAC checks (401 / 403 / 200)",
-      "item": [
-        {
-          "name": "flights sem token -> 401",
+          "name": "flight-ops sem token -> 401",
           "event": [
             {
               "listen": "test",
@@ -1221,25 +363,27 @@
             }
           ],
           "request": {
-            "auth": {
-              "type": "noauth"
-            },
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{flight_ops_url}}/flights",
+              "raw": "{{flight_ops_url}}/api/v3/flights",
               "host": [
                 "{{flight_ops_url}}"
               ],
               "path": [
+                "api",
+                "v3",
                 "flights"
               ]
+            },
+            "auth": {
+              "type": "noauth"
             }
           },
           "response": []
         },
         {
-          "name": "flights token invalido -> 401",
+          "name": "flight-ops token inválido -> 401",
           "event": [
             {
               "listen": "test",
@@ -1252,6 +396,19 @@
             }
           ],
           "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1261,175 +418,12 @@
                   "type": "string"
                 }
               ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights"
-              ]
             }
           },
           "response": []
         },
         {
-          "name": "flights tech -> 403",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_tech}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "flights backoffice -> 403",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_backoffice}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "flights atcc -> 200",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_atcc}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "flights admin -> 200",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "aircraft-models sem token -> 401",
+          "name": "aircraft sem token -> 401",
           "event": [
             {
               "listen": "test",
@@ -1442,101 +436,26 @@
             }
           ],
           "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{aircraft_url}}/api/aircraft-models",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "aircraft-models"
+              ]
+            },
             "auth": {
               "type": "noauth"
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{aircraft_url}}/aircraft-models",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "aircraft-models"
-              ]
             }
           },
           "response": []
         },
         {
-          "name": "aircraft-models tech -> 403",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_tech}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{aircraft_url}}/aircraft-models",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "aircraft-models"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "aircraft-models atcc -> 200",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_atcc}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{aircraft_url}}/aircraft-models",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "aircraft-models"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "maintenance-records sem token -> 401",
+          "name": "aircraft token inválido -> 401",
           "event": [
             {
               "listen": "test",
@@ -1549,152 +468,26 @@
             }
           ],
           "request": {
-            "auth": {
-              "type": "noauth"
-            },
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{aircraft_url}}/maintenance-records/aircraft/CS-TTO",
+              "raw": "{{aircraft_url}}/api/aircraft-models",
               "host": [
                 "{{aircraft_url}}"
               ],
               "path": [
-                "maintenance-records",
-                "aircraft",
-                "CS-TTO"
+                "api",
+                "aircraft-models"
               ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "maintenance-records atcc -> 403",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
+            },
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "{{token_atcc}}",
+                  "value": "{{token_invalido}}",
                   "type": "string"
                 }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{aircraft_url}}/maintenance-records/aircraft/CS-TTO",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "maintenance-records",
-                "aircraft",
-                "CS-TTO"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "maintenance-records tech -> 200",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_tech}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{aircraft_url}}/maintenance-records/aircraft/CS-TTO",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "maintenance-records",
-                "aircraft",
-                "CS-TTO"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "criar template backoffice -> 403",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_backoffice}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"templateId\": \"9\",\n  \"templateName\": \"x\",\n  \"templateType\": \"INSPECTION\",\n  \"applicableAircraftModelIds\": [\n    \"A320\"\n  ],\n  \"checklist\": [\n    \"Inspecao visual\",\n    \"Teste de motores\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{aircraft_url}}/maintenance-templates",
-              "host": [
-                "{{aircraft_url}}"
-              ],
-              "path": [
-                "maintenance-templates"
               ]
             }
           },
@@ -1714,136 +507,58 @@
             }
           ],
           "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{routes_url}}/api/airports",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "airports"
+              ]
+            },
             "auth": {
               "type": "noauth"
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/airports/grouped",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "airports",
-                "grouped"
-              ]
             }
           },
           "response": []
         },
         {
-          "name": "airports tech -> 403",
+          "name": "airports token inválido -> 401",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                  "pm.test(\"Status esperado [401]\", function () { pm.expect(pm.response.code).to.be.oneOf([401]); });"
                 ]
               }
             }
           ],
           "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{routes_url}}/api/airports",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "airports"
+              ]
+            },
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "{{token_tech}}",
+                  "value": "{{token_invalido}}",
                   "type": "string"
                 }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/airports/grouped",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "airports",
-                "grouped"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "airports backoffice -> 200",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_backoffice}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/airports/grouped",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "airports",
-                "grouped"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "airports atcc -> 200",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_atcc}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/airports/grouped",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "airports",
-                "grouped"
               ]
             }
           },
@@ -1863,27 +578,182 @@
             }
           ],
           "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{routes_url}}/api/routes/active/sorted",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "routes",
+                "active",
+                "sorted"
+              ]
+            },
             "auth": {
               "type": "noauth"
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/routes/active/sorted",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "routes",
-                "active",
-                "sorted"
-              ]
             }
           },
           "response": []
         },
         {
-          "name": "routes tech -> 403",
+          "name": "routes token inválido -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [401]\", function () { pm.expect(pm.response.code).to.be.oneOf([401]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{routes_url}}/api/routes/active/sorted",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "routes",
+                "active",
+                "sorted"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_invalido}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. RBAC por role (401/403/2xx)",
+      "item": [
+        {
+          "name": "flight-ops POST /api/v3/flights planner -> 202",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [202]\", function () { pm.expect(pm.response.code).to.be.oneOf([202]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_planner}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flightNumber\": \"TP9001\",\n  \"originIata\": \"OPO\",\n  \"destinationIata\": \"LIS\",\n  \"aircraftRegistration\": \"CS-TTO\",\n  \"scheduledDeparture\": \"2027-03-10T10:00:00Z\",\n  \"scheduledArrival\": \"2027-03-10T11:00:00Z\",\n  \"aircraftCategory\": \"NARROWBODY\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "flight-ops POST /api/v3/flights admin -> 202",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [202]\", function () { pm.expect(pm.response.code).to.be.oneOf([202]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flightNumber\": \"TP9002\",\n  \"originIata\": \"OPO\",\n  \"destinationIata\": \"LIS\",\n  \"aircraftRegistration\": \"CS-TTO\",\n  \"scheduledDeparture\": \"2027-03-10T10:00:00Z\",\n  \"scheduledArrival\": \"2027-03-10T11:00:00Z\",\n  \"aircraftCategory\": \"NARROWBODY\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "flight-ops POST /api/v3/flights engineer -> 403",
           "event": [
             {
               "listen": "test",
@@ -1896,34 +766,48 @@
             }
           ],
           "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "{{token_tech}}",
+                  "value": "{{token_engineer}}",
                   "type": "string"
                 }
               ]
             },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{routes_url}}/routes/active/sorted",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "routes",
-                "active",
-                "sorted"
-              ]
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flightNumber\": \"TP9001\",\n  \"originIata\": \"OPO\",\n  \"destinationIata\": \"LIS\",\n  \"aircraftRegistration\": \"CS-TTO\",\n  \"scheduledDeparture\": \"2027-03-10T10:00:00Z\",\n  \"scheduledArrival\": \"2027-03-10T11:00:00Z\",\n  \"aircraftCategory\": \"NARROWBODY\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
         },
         {
-          "name": "routes backoffice -> 403",
+          "name": "flight-ops POST /api/v3/flights auditor -> 403",
           "event": [
             {
               "listen": "test",
@@ -1936,34 +820,617 @@
             }
           ],
           "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "{{token_backoffice}}",
+                  "value": "{{token_auditor}}",
                   "type": "string"
                 }
               ]
             },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flightNumber\": \"TP9001\",\n  \"originIata\": \"OPO\",\n  \"destinationIata\": \"LIS\",\n  \"aircraftRegistration\": \"CS-TTO\",\n  \"scheduledDeparture\": \"2027-03-10T10:00:00Z\",\n  \"scheduledArrival\": \"2027-03-10T11:00:00Z\",\n  \"aircraftCategory\": \"NARROWBODY\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "flight-ops POST /api/v3/flights service -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_service}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flightNumber\": \"TP9001\",\n  \"originIata\": \"OPO\",\n  \"destinationIata\": \"LIS\",\n  \"aircraftRegistration\": \"CS-TTO\",\n  \"scheduledDeparture\": \"2027-03-10T10:00:00Z\",\n  \"scheduledArrival\": \"2027-03-10T11:00:00Z\",\n  \"aircraftCategory\": \"NARROWBODY\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "flight-ops GET /api/v3/flights admin -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{routes_url}}/routes/active/sorted",
+              "raw": "{{flight_ops_url}}/api/v3/flights",
               "host": [
-                "{{routes_url}}"
+                "{{flight_ops_url}}"
               ],
               "path": [
-                "routes",
-                "active",
-                "sorted"
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
               ]
             }
           },
           "response": []
         },
         {
-          "name": "routes atcc -> autorizado",
+          "name": "flight-ops GET /api/v3/flights planner -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_planner}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "flight-ops GET /api/v3/flights engineer -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_engineer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "flight-ops GET /api/v3/flights auditor -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "flight-ops GET /api/v3/flights service -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{flight_ops_url}}/api/v3/flights",
+              "host": [
+                "{{flight_ops_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "flights"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_service}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft GET /api/aircraft-models admin -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{aircraft_url}}/api/aircraft-models",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "aircraft-models"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft GET /api/aircraft-models planner -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{aircraft_url}}/api/aircraft-models",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "aircraft-models"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_planner}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft GET /api/aircraft-models engineer -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{aircraft_url}}/api/aircraft-models",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "aircraft-models"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_engineer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft GET /api/aircraft-models auditor -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{aircraft_url}}/api/aircraft-models",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "aircraft-models"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft POST /api/aircraft-models planner -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{aircraft_url}}/api/aircraft-models",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "aircraft-models"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_planner}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"modelId\": \"A320\",\n  \"modelName\": \"A320\",\n  \"manufacturer\": \"Airbus\",\n  \"maxCapacity\": 180,\n  \"fuelCapacity\": 24000,\n  \"maxRange\": 6100,\n  \"cruisingSpeed\": 830\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft POST /api/aircraft-models engineer -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{aircraft_url}}/api/aircraft-models",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "aircraft-models"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_engineer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"modelId\": \"A320\",\n  \"modelName\": \"A320\",\n  \"manufacturer\": \"Airbus\",\n  \"maxCapacity\": 180,\n  \"fuelCapacity\": 24000,\n  \"maxRange\": 6100,\n  \"cruisingSpeed\": 830\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft POST /api/aircraft-models auditor -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{aircraft_url}}/api/aircraft-models",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "aircraft-models"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"modelId\": \"A320\",\n  \"modelName\": \"A320\",\n  \"manufacturer\": \"Airbus\",\n  \"maxCapacity\": 180,\n  \"fuelCapacity\": 24000,\n  \"maxRange\": 6100,\n  \"cruisingSpeed\": 830\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft POST /api/aircraft-models admin -> autorizado",
           "event": [
             {
               "listen": "test",
@@ -1976,140 +1443,822 @@
             }
           ],
           "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{aircraft_url}}/api/aircraft-models",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "aircraft-models"
+              ]
+            },
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "{{token_atcc}}",
+                  "value": "{{token_admin}}",
                   "type": "string"
                 }
               ]
             },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"modelId\": \"A320\",\n  \"modelName\": \"A320\",\n  \"manufacturer\": \"Airbus\",\n  \"maxCapacity\": 180,\n  \"fuelCapacity\": 24000,\n  \"maxRange\": 6100,\n  \"cruisingSpeed\": 830\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft POST /api/maintenance-records planner -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{aircraft_url}}/api/maintenance-records",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "maintenance-records"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_planner}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"aircraftRegistration\": \"CS-TTO\",\n  \"templateId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft POST /api/maintenance-records auditor -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{aircraft_url}}/api/maintenance-records",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "maintenance-records"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"aircraftRegistration\": \"CS-TTO\",\n  \"templateId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft POST /api/maintenance-records engineer -> autorizado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Autorizado (nem 401 nem 403)\", function () { pm.expect(pm.response.code).to.not.be.oneOf([401, 403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{aircraft_url}}/api/maintenance-records",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "maintenance-records"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_engineer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"aircraftRegistration\": \"CS-TTO\",\n  \"templateId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft POST /api/v3/aircraft/projections/rebuild engineer -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{aircraft_url}}/api/v3/aircraft/projections/rebuild",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "aircraft",
+                "projections",
+                "rebuild"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_engineer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aircraft POST /api/v3/aircraft/projections/rebuild admin -> autorizado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Autorizado (nem 401 nem 403)\", function () { pm.expect(pm.response.code).to.not.be.oneOf([401, 403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{aircraft_url}}/api/v3/aircraft/projections/rebuild",
+              "host": [
+                "{{aircraft_url}}"
+              ],
+              "path": [
+                "api",
+                "v3",
+                "aircraft",
+                "projections",
+                "rebuild"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "airports GET /api/airports engineer -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{routes_url}}/routes/active/sorted",
+              "raw": "{{routes_url}}/api/airports",
               "host": [
                 "{{routes_url}}"
               ],
               "path": [
+                "api",
+                "airports"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_engineer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "airports GET /api/airports admin -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{routes_url}}/api/airports",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "airports"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "airports GET /api/airports planner -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{routes_url}}/api/airports",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "airports"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_planner}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "airports GET /api/airports auditor -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{routes_url}}/api/airports",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "airports"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "airports POST /api/airports planner -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{routes_url}}/api/airports",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "airports"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_planner}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"iataCode\": \"XXX\",\n  \"name\": \"x\",\n  \"city\": \"x\",\n  \"country\": \"Portugal\",\n  \"timezone\": \"Europe/Lisbon\",\n  \"facilities\": [\n    {\n      \"type\": \"TERMINAL\",\n      \"capacity\": 1,\n      \"description\": \"Terminal principal\"\n    }\n  ],\n  \"images\": [\n    {\n      \"imageUrl\": \"https://example.com/x.jpg\",\n      \"description\": \"Vista exterior\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "airports POST /api/airports engineer -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{routes_url}}/api/airports",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "airports"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_engineer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"iataCode\": \"XXX\",\n  \"name\": \"x\",\n  \"city\": \"x\",\n  \"country\": \"Portugal\",\n  \"timezone\": \"Europe/Lisbon\",\n  \"facilities\": [\n    {\n      \"type\": \"TERMINAL\",\n      \"capacity\": 1,\n      \"description\": \"Terminal principal\"\n    }\n  ],\n  \"images\": [\n    {\n      \"imageUrl\": \"https://example.com/x.jpg\",\n      \"description\": \"Vista exterior\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "airports POST /api/airports auditor -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{routes_url}}/api/airports",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "airports"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"iataCode\": \"XXX\",\n  \"name\": \"x\",\n  \"city\": \"x\",\n  \"country\": \"Portugal\",\n  \"timezone\": \"Europe/Lisbon\",\n  \"facilities\": [\n    {\n      \"type\": \"TERMINAL\",\n      \"capacity\": 1,\n      \"description\": \"Terminal principal\"\n    }\n  ],\n  \"images\": [\n    {\n      \"imageUrl\": \"https://example.com/x.jpg\",\n      \"description\": \"Vista exterior\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "airports POST /api/airports admin -> autorizado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Autorizado (nem 401 nem 403)\", function () { pm.expect(pm.response.code).to.not.be.oneOf([401, 403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{routes_url}}/api/airports",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "airports"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"iataCode\": \"XXX\",\n  \"name\": \"x\",\n  \"city\": \"x\",\n  \"country\": \"Portugal\",\n  \"timezone\": \"Europe/Lisbon\",\n  \"facilities\": [\n    {\n      \"type\": \"TERMINAL\",\n      \"capacity\": 1,\n      \"description\": \"Terminal principal\"\n    }\n  ],\n  \"images\": [\n    {\n      \"imageUrl\": \"https://example.com/x.jpg\",\n      \"description\": \"Vista exterior\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "routes GET /api/routes/active/sorted engineer -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{routes_url}}/api/routes/active/sorted",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
                 "routes",
                 "active",
                 "sorted"
               ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_engineer}}",
+                  "type": "string"
+                }
+              ]
             }
           },
           "response": []
         },
         {
-          "name": "registar aeroporto tech -> 403",
+          "name": "routes GET /api/routes/active/sorted admin -> 200",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
                 ]
               }
             }
           ],
           "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_tech}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"iataCode\": \"XXX\",\n  \"name\": \"x\",\n  \"city\": \"x\",\n  \"country\": \"Portugal\",\n  \"timezone\": \"Europe/Lisbon\",\n  \"facilities\": [\n    {\n      \"type\": \"TERMINAL\",\n      \"capacity\": 1,\n      \"description\": \"Terminal principal\"\n    }\n  ],\n  \"images\": [\n    {\n      \"imageUrl\": \"https://example.com/xxx.jpg\",\n      \"description\": \"Vista exterior\"\n    }\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
+            "method": "GET",
+            "header": [],
             "url": {
-              "raw": "{{routes_url}}/airports/detailed",
+              "raw": "{{routes_url}}/api/routes/active/sorted",
               "host": [
                 "{{routes_url}}"
               ],
               "path": [
-                "airports",
-                "detailed"
+                "api",
+                "routes",
+                "active",
+                "sorted"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
               ]
             }
           },
           "response": []
         },
         {
-          "name": "registar aeroporto atcc -> 403",
+          "name": "routes GET /api/routes/active/sorted planner -> 200",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
                 ]
               }
             }
           ],
           "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_atcc}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"iataCode\": \"XXX\",\n  \"name\": \"x\",\n  \"city\": \"x\",\n  \"country\": \"Portugal\",\n  \"timezone\": \"Europe/Lisbon\",\n  \"facilities\": [\n    {\n      \"type\": \"TERMINAL\",\n      \"capacity\": 1,\n      \"description\": \"Terminal principal\"\n    }\n  ],\n  \"images\": [\n    {\n      \"imageUrl\": \"https://example.com/xxx.jpg\",\n      \"description\": \"Vista exterior\"\n    }\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
+            "method": "GET",
+            "header": [],
             "url": {
-              "raw": "{{routes_url}}/airports/detailed",
+              "raw": "{{routes_url}}/api/routes/active/sorted",
               "host": [
                 "{{routes_url}}"
               ],
               "path": [
-                "airports",
-                "detailed"
+                "api",
+                "routes",
+                "active",
+                "sorted"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_planner}}",
+                  "type": "string"
+                }
               ]
             }
           },
           "response": []
         },
         {
-          "name": "criar rota backoffice -> 403",
+          "name": "routes GET /api/routes/active/sorted auditor -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{routes_url}}/api/routes/active/sorted",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "routes",
+                "active",
+                "sorted"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "routes POST /api/routes engineer -> 403",
           "event": [
             {
               "listen": "test",
@@ -2122,16 +2271,6 @@
             }
           ],
           "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_backoffice}}",
-                  "type": "string"
-                }
-              ]
-            },
             "method": "POST",
             "header": [
               {
@@ -2139,6 +2278,26 @@
                 "value": "application/json"
               }
             ],
+            "url": {
+              "raw": "{{routes_url}}/api/routes",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "routes"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_engineer}}",
+                  "type": "string"
+                }
+              ]
+            },
             "body": {
               "mode": "raw",
               "raw": "{\n  \"originAirport\": \"OPO\",\n  \"destinationAirport\": \"LIS\",\n  \"estimatedFlightTimeMinutes\": 55,\n  \"minimumRange\": 400,\n  \"minimumCapacity\": 100,\n  \"distanceKm\": 274.0\n}",
@@ -2147,21 +2306,65 @@
                   "language": "json"
                 }
               }
-            },
-            "url": {
-              "raw": "{{routes_url}}/routes",
-              "host": [
-                "{{routes_url}}"
-              ],
-              "path": [
-                "routes"
-              ]
             }
           },
           "response": []
         },
         {
-          "name": "atualizar rota backoffice -> autorizado",
+          "name": "routes POST /api/routes auditor -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status esperado [403]\", function () { pm.expect(pm.response.code).to.be.oneOf([403]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{routes_url}}/api/routes",
+              "host": [
+                "{{routes_url}}"
+              ],
+              "path": [
+                "api",
+                "routes"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_auditor}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"originAirport\": \"OPO\",\n  \"destinationAirport\": \"LIS\",\n  \"estimatedFlightTimeMinutes\": 55,\n  \"minimumRange\": 400,\n  \"minimumCapacity\": 100,\n  \"distanceKm\": 274.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "routes POST /api/routes admin -> autorizado",
           "event": [
             {
               "listen": "test",
@@ -2174,173 +2377,21 @@
             }
           ],
           "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_backoffice}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "PUT",
+            "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"estimatedFlightTimeMinutes\": 60,\n  \"minimumRange\": 400,\n  \"minimumCapacity\": 120,\n  \"distanceKm\": 280.0\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
             "url": {
-              "raw": "{{routes_url}}/routes/{{route_id}}",
+              "raw": "{{routes_url}}/api/routes",
               "host": [
                 "{{routes_url}}"
               ],
               "path": [
-                "routes",
-                "{{route_id}}"
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "7. Auth - 2 instancias + AMQP (A2)",
-      "item": [
-        {
-          "name": "Login admin (instancia 2 - 8087)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.collectionVariables.set(\"token_admin_2\", pm.response.json().token);"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{auth_url_2}}/auth/login",
-              "host": [
-                "{{auth_url_2}}"
-              ],
-              "path": [
-                "auth",
-                "login"
-              ]
-            },
-            "auth": {
-              "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Admin#2026\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Utilizadores iniciais existem nas duas instancias (cada uma semeia a sua BD)."
-          }
-        },
-        {
-          "name": "Token da instancia 2 aceite pelo flight-ops -> 200",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.eql(200); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin_2}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Prova que o JWT e sem estado: qualquer instancia do auth emite tokens validos para os outros servicos (mesmo segredo)."
-          }
-        },
-        {
-          "name": "Criar utilizador na instancia 1 (8084) -> 201",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [201]\", function () { pm.expect(pm.response.code).to.eql(201); });"
-                ]
-              }
-            },
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.collectionVariables.set(\"new_user\", \"pilot\" + Date.now());"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{auth_url}}/auth/users",
-              "host": [
-                "{{auth_url}}"
-              ],
-              "path": [
-                "auth",
-                "users"
+                "api",
+                "routes"
               ]
             },
             "auth": {
@@ -2355,365 +2406,13 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{new_user}}\",\n  \"password\": \"Pilot#2026Test\",\n  \"role\": \"ATCC\"\n}",
+              "raw": "{\n  \"originAirport\": \"OPO\",\n  \"destinationAirport\": \"LIS\",\n  \"estimatedFlightTimeMinutes\": 55,\n  \"minimumRange\": 400,\n  \"minimumCapacity\": 100,\n  \"distanceKm\": 274.0\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
-          }
-        },
-        {
-          "name": "Login do novo utilizador na instancia 1 -> 200",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.eql(200); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{auth_url}}/auth/login",
-              "host": [
-                "{{auth_url}}"
-              ],
-              "path": [
-                "auth",
-                "login"
-              ]
-            },
-            "auth": {
-              "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"{{new_user}}\",\n  \"password\": \"Pilot#2026Test\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Login do novo utilizador na instancia 2 (replicado por AMQP) -> 200",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.eql(200); });"
-                ]
-              }
-            },
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Da tempo ao RabbitMQ para entregar o evento UserCreated a outra instancia.",
-                  "setTimeout(function () {}, 1500);"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{auth_url_2}}/auth/login",
-              "host": [
-                "{{auth_url_2}}"
-              ],
-              "path": [
-                "auth",
-                "login"
-              ]
-            },
-            "auth": {
-              "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"username\": \"{{new_user}}\",\n  \"password\": \"Pilot#2026Test\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "So da 200 se o RabbitMQ estiver ligado: a instancia 2 recebeu o evento UserCreated e gravou o utilizador na SUA BD. Com o RabbitMQ parado da 401 (consistencia eventual / tolerancia a falhas)."
-          }
-        }
-      ]
-    },
-    {
-      "name": "8. FlightOps CQRS Sync (8083 <-> 8085)",
-      "item": [
-        {
-          "name": "1. Criar Voo (8083)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200, 201]\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"flightNumber\": \"TP123\",\n  \"aircraftId\": \"CS-TTO\",\n  \"originAirportId\": \"OPO\",\n  \"destinationAirportId\": \"LIS\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{flight_ops_url}}/flights",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights"
-              ]
-            },
-            "description": "Cria o voo na instancia 1 (8083) e publica evento CREATED via RabbitMQ."
-          },
-          "response": []
-        },
-        {
-          "name": "2. Voo Sincronizado (8085)",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Da tempo ao RabbitMQ para propagar o evento CREATED para a instancia 2.",
-                  "setTimeout(function () {}, 1500);"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url_2}}/flights/TP123",
-              "host": [
-                "{{flight_ops_url_2}}"
-              ],
-              "path": [
-                "flights",
-                "TP123"
-              ]
-            },
-            "description": "Consulta o FlightReadModel da instancia 2 (8085) para confirmar sincronizacao CQRS."
-          },
-          "response": []
-        },
-        {
-          "name": "3. Atualizar Voo (8085)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"aircraftId\": \"CS-TTO\",\n  \"originAirportId\": \"OPO\",\n  \"destinationAirportId\": \"LIS\",\n  \"status\": \"DELAYED\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{flight_ops_url_2}}/flights/TP123",
-              "host": [
-                "{{flight_ops_url_2}}"
-              ],
-              "path": [
-                "flights",
-                "TP123"
-              ]
-            },
-            "description": "Atualiza o voo na instancia 2 (8085) e publica evento UPDATED via RabbitMQ."
-          },
-          "response": []
-        },
-        {
-          "name": "4. Confirmar Update (8083)",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Da tempo ao RabbitMQ para propagar o evento UPDATED de volta para a instancia 1.",
-                  "setTimeout(function () {}, 1500);"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200]\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url}}/flights/TP123",
-              "host": [
-                "{{flight_ops_url}}"
-              ],
-              "path": [
-                "flights",
-                "TP123"
-              ]
-            },
-            "description": "Confirma na instancia 1 (8083) que a atualizacao feita na 8085 foi sincronizada."
-          },
-          "response": []
-        },
-        {
-          "name": "5. Apagar Voo (8085)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status esperado [200, 204]\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 204]); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token_admin}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{flight_ops_url_2}}/flights/TP123",
-              "host": [
-                "{{flight_ops_url_2}}"
-              ],
-              "path": [
-                "flights",
-                "TP123"
-              ]
-            },
-            "description": "Apaga o voo na instancia 2 (8085) e publica evento DELETED via RabbitMQ."
           },
           "response": []
         }
@@ -2722,64 +2421,28 @@
   ],
   "variable": [
     {
-      "key": "auth_url",
-      "value": "https://localhost:8084/api"
-    },
-    {
-      "key": "aircraft_url",
-      "value": "https://localhost:8081/api"
-    },
-    {
-      "key": "flight_ops_url",
-      "value": "https://localhost:8083/api"
-    },
-    {
-      "key": "flight_ops_url_2",
-      "value": "https://localhost:8085/api",
-      "type": "string"
-    },
-    {
-      "key": "routes_url",
-      "value": "https://localhost:8082/api"
+      "key": "token_invalido",
+      "value": "abc.def.ghi"
     },
     {
       "key": "token_admin",
       "value": ""
     },
     {
-      "key": "token_atcc",
+      "key": "token_planner",
       "value": ""
     },
     {
-      "key": "token_tech",
+      "key": "token_engineer",
       "value": ""
     },
     {
-      "key": "token_backoffice",
+      "key": "token_auditor",
       "value": ""
     },
     {
-      "key": "token_invalido",
-      "value": "abc.def.ghi"
-    },
-    {
-      "key": "route_id",
-      "value": "1"
-    },
-    {
-      "key": "auth_url_2",
-      "value": "https://localhost:8087/api",
-      "type": "string"
-    },
-    {
-      "key": "token_admin_2",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "new_user",
-      "value": "",
-      "type": "string"
+      "key": "token_service",
+      "value": ""
     }
   ]
 }
