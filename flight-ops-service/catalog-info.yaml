@@ -1,0 +1,23 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: flight-ops-service
+  description: AISafe Flight Operations microservice (Saga Orchestration, CQRS, RabbitMQ & Keycloak)
+  annotations:
+    github.com/project-slug: isep/leti-1241237-sidis-2026
+    aisafe.isep/group: "G03"
+spec:
+  type: service
+  lifecycle: production
+  owner: group-3
+  system: aisafe-flight-management
+  providesApis:
+    - flight-ops-api-v1
+    - flight-ops-api-v3
+    - sfo-saga-commands
+  dependsOn:
+    - resource:flight-ops-db
+    - resource:rabbitmq
+    - resource:keycloak
+    - component:airport-routes-service
+    - component:aircraft-service

@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flight-ops-service-config
+  namespace: aisafe
+data:
+  SERVER_PORT: "8083"
+  MANAGEMENT_SERVER_PORT: "18083"
+  KEYCLOAK_ISSUER_URI: "https://keycloak:8443/realms/aisafe"
+  RABBITMQ_HOST: "rabbitmq"
+  RABBITMQ_PORT: "5671"
+  RABBITMQ_SSL_ENABLED: "true"
+  SPRING_RABBITMQ_SSL_TRUST_STORE: "file:/etc/aisafe/tls/truststore.p12"
+  SPRING_RABBITMQ_SSL_TRUST_STORE_TYPE: "PKCS12"
+  AIRPORT_ROUTES_GRPC_TARGET: "airport-routes-service:9090"
+  AIRPORT_ROUTES_GRPC_TLS_ENABLED: "true"
+  OTLP_ENDPOINT: "http://jaeger:4318/v1/traces"
+  SERVER_SSL_KEYSTORE: "file:/etc/aisafe/tls/keystore.p12"
+  SERVER_SSL_CLIENT_AUTH: "need"
+  AISAFE_TLS_TRUSTSTORE: "file:/etc/aisafe/tls/truststore.p12"
+  AISAFE_SECURITY_MODE: "keycloak"
+  AISAFE_AUTH_AUDIENCE: "flight-ops-service"

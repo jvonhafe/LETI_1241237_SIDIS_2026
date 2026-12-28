@@ -48,6 +48,8 @@ public class SecurityConfig {
                 .addFilterBefore(new AuditLoggingFilter("flight-ops-service"), BearerTokenAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                        // Probes do Kubernetes e scrape do Prometheus (porta 18083)
+                        .requestMatchers("/actuator/health/**", "/actuator/prometheus").permitAll()
                         // GET continua publico para permitir a propagação P2P entre as instâncias (nós)
                         .requestMatchers(HttpMethod.GET, "/api/flights/**").permitAll()
                         // POST, PUT e DELETE em /api/flights exigem obrigatoriamente autenticação

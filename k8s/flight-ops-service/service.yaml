@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: flight-ops-service
+  namespace: aisafe
+  labels:
+    app: flight-ops-service
+spec:
+  type: ClusterIP
+  selector:
+    app: flight-ops-service
+  ports:
+    - name: https
+      port: 8083
+      targetPort: 8083
+    - name: management
+      port: 18083
+      targetPort: 18083
