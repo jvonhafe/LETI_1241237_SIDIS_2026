@@ -4,10 +4,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -22,6 +27,9 @@ class RbacSecurityTest {
 
     @Autowired
     private WebApplicationContext context;
+
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
 
     private MockMvc mvc;
 
@@ -38,6 +46,8 @@ class RbacSecurityTest {
 
     @Test
     void tokenInvalidoDevolve401() throws Exception {
+        when(jwtDecoder.decode(anyString())).thenThrow(new BadJwtException("Token inválido"));
+
         mvc.perform(get(URL).header("Authorization", "Bearer token.invalido.qualquer"))
                 .andExpect(status().isUnauthorized());
     }

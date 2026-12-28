@@ -16,8 +16,6 @@ import java.util.UUID;
 @Service
 public class SfoSagaOrchestrator {
 
-    private static final int MIN_TURNAROUND_MINUTES_G3 = 33; // 30 + G (G=3)
-
     private final SfoSagaStateRepository sagaRepo;
     private final RabbitTemplate rabbitTemplate;
 
@@ -101,12 +99,12 @@ public class SfoSagaOrchestrator {
                 RabbitMQConfig.SAGA_EXCHANGE,
                 RabbitMQConfig.T3_RESERVE_KEY,
                 new ReserveAircraftCommandDTO(
-                        state.getSagaId(),
                         UUID.randomUUID().toString(),
+                        state.getSagaId(),
+                        state.getFlightNumber(),
                         state.getAircraftRegistration(),
                         state.getScheduledDeparture(),
-                        state.getScheduledArrival(),
-                        MIN_TURNAROUND_MINUTES_G3
+                        state.getScheduledArrival()
                 )
         );
     }
@@ -116,9 +114,14 @@ public class SfoSagaOrchestrator {
     public void handleT3Reply(AircraftReservationReplyDTO reply) {
         SfoSagaState state = sagaRepo.findById(reply.sagaId()).orElseThrow();
 
-        if (!reply.approved()) {
+        if ("T3_RELEASE".equals(reply.step())) {
+            return;
+        }
+
+        if (!"APPROVED".equalsIgnoreCase(reply.status())) {
             // T3 rejeitado (ex.: turnaround < 33 min ou manutencao) -> compensa T2 e T1
-            state.transitionTo("COMPENSATING_T2", "T3 rejeitado: " + reply.reason());
+            String reason = formatT3Reason(reply);
+            state.transitionTo("COMPENSATING_T2", "T3 rejeitado: " + reason);
             sagaRepo.save(state);
 
             rabbitTemplate.convertAndSend(
@@ -141,6 +144,16 @@ public class SfoSagaOrchestrator {
         sagaRepo.save(state);
         completedCounter.increment();
         recordDuration(state);
+    }
+
+    private String formatT3Reason(AircraftReservationReplyDTO reply) {
+        if (reply.reasonCode() != null && reply.reasonMessage() != null) {
+            return reply.reasonCode() + " - " + reply.reasonMessage();
+        }
+        if (reply.reasonMessage() != null) {
+            return reply.reasonMessage();
+        }
+        return (reply.reasonCode() != null) ? reply.reasonCode() : "sem detalhe";
     }
 
     private void recordDuration(SfoSagaState state) {

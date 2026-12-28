@@ -7,11 +7,19 @@ import io.grpc.CallCredentials;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
+import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.grpc.netty.shaded.io.netty.handler.ssl.SslContext;
+import io.grpc.netty.shaded.io.netty.handler.ssl.SslProvider;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.TrustManagerFactory;
+import java.io.InputStream;
+import java.security.KeyStore;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,17 +35,27 @@ public class AirportRoutesGrpcClient {
     private final ManagedChannel channel;
     private final AirportRoutesGrpcServiceGrpc.AirportRoutesGrpcServiceBlockingStub blockingStub;
 
-    // Cache local para Graceful Degradation (cenário F3 / indisponibilidade)
+    // Cache local para Graceful Degradation (cenario F3 / indisponibilidade)
     private final Map<Long, RouteDetailsResponse> routeCache = new ConcurrentHashMap<>();
     private final Map<String, AirportStatusResponse> airportCache = new ConcurrentHashMap<>();
 
     public AirportRoutesGrpcClient(
             @Value("${airport-routes.grpc.target:localhost:9090}") String target,
-            @Value("${airport-routes.grpc.tls-enabled:false}") boolean tlsEnabled) {
+            @Value("${airport-routes.grpc.tls-enabled:false}") boolean tlsEnabled,
+            @Value("${aisafe.tls.truststore:classpath:aisafe-truststore.p12}") String truststorePath,
+            @Value("${aisafe.tls.truststore-password:changeit-dev}") String truststorePassword,
+            @Value("${server.ssl.key-store:classpath:aisafe-keystore.p12}") String keystorePath,
+            @Value("${server.ssl.key-store-password:changeit-dev}") String keystorePassword,
+            ResourceLoader resourceLoader) {
 
         if (tlsEnabled) {
+            SslContext sslContext = buildMtlsContext(
+                    truststorePath, truststorePassword,
+                    keystorePath, keystorePassword,
+                    resourceLoader
+            );
             this.channel = NettyChannelBuilder.forTarget(target)
-                    .useTransportSecurity()
+                    .sslContext(sslContext)
                     .build();
         } else {
             this.channel = ManagedChannelBuilder.forTarget(target)
@@ -45,6 +63,41 @@ public class AirportRoutesGrpcClient {
                     .build();
         }
         this.blockingStub = AirportRoutesGrpcServiceGrpc.newBlockingStub(this.channel);
+    }
+
+    private static SslContext buildMtlsContext(String truststorePath,
+                                               String truststorePassword,
+                                               String keystorePath,
+                                               String keystorePassword,
+                                               ResourceLoader resourceLoader) {
+        try {
+            KeyStore trustStore = loadPkcs12(truststorePath, truststorePassword, resourceLoader);
+            TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            tmf.init(trustStore);
+
+            KeyStore keyStore = loadPkcs12(keystorePath, keystorePassword, resourceLoader);
+            KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            kmf.init(keyStore, keystorePassword.toCharArray());
+
+            return GrpcSslContexts.forClient()
+                    .sslProvider(SslProvider.JDK)
+                    .trustManager(tmf)
+                    .keyManager(kmf)
+                    .build();
+        } catch (Exception e) {
+            throw new IllegalStateException("Falha ao configurar mTLS para gRPC airportRoutes", e);
+        }
+    }
+
+    private static KeyStore loadPkcs12(String location, String password, ResourceLoader loader) throws Exception {
+        String normalized = (location.startsWith("classpath:") || location.startsWith("file:"))
+                ? location
+                : "file:" + location;
+        KeyStore ks = KeyStore.getInstance("PKCS12");
+        try (InputStream is = loader.getResource(normalized).getInputStream()) {
+            ks.load(is, password.toCharArray());
+        }
+        return ks;
     }
 
     @CircuitBreaker(name = "airportRoutesGrpc", fallbackMethod = "fallbackRouteDetails")
@@ -67,7 +120,7 @@ public class AirportRoutesGrpcClient {
             return CompletableFuture.completedFuture(new RouteDetailsResult(cached, true));
         }
         return CompletableFuture.failedFuture(
-                new RuntimeException("airportRoutes-service indisponível e sem cache para rota " + routeId, ex)
+                new RuntimeException("airportRoutes-service indisponivel e sem cache para rota " + routeId, ex)
         );
     }
 
@@ -91,7 +144,7 @@ public class AirportRoutesGrpcClient {
             return CompletableFuture.completedFuture(new AirportStatusResult(cached, true));
         }
         return CompletableFuture.failedFuture(
-                new RuntimeException("airportRoutes-service indisponível e sem cache para aeroporto " + iataCode, ex)
+                new RuntimeException("airportRoutes-service indisponivel e sem cache para aeroporto " + iataCode, ex)
         );
     }
 

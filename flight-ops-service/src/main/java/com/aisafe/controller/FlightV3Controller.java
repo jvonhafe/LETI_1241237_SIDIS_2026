@@ -7,6 +7,7 @@ import com.aisafe.saga.SfoSagaOrchestrator;
 import com.aisafe.saga.SfoSagaState;
 import com.aisafe.saga.SfoSagaStateRepository;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -27,6 +28,7 @@ public class FlightV3Controller {
 
     /** Inicia a Saga SFO (T1 local -> T2 -> T3 -> T4) */
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'SERVICE')")
     public ResponseEntity<FlightResponseV3DTO> scheduleFlight(
             @RequestBody ScheduleFlightRequestDTO req,
             Authentication auth) {
@@ -44,8 +46,9 @@ public class FlightV3Controller {
         return ResponseEntity.accepted().body(toV3Response(state));
     }
 
-    /** Lista todas as execuções da Saga SFO no formato v3 (A3) */
+    /** Lista todas as execucoes da Saga SFO no formato v3 (A3) */
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'SERVICE', 'AUDITOR')")
     public ResponseEntity<List<FlightResponseV3DTO>> listAll() {
         List<FlightResponseV3DTO> result = sagaRepo.findAll().stream()
                 .map(this::toV3Response)
@@ -55,6 +58,7 @@ public class FlightV3Controller {
 
     /** Consulta o estado de uma Saga SFO pelo sagaId */
     @GetMapping("/{sagaId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'SERVICE', 'AUDITOR')")
     public ResponseEntity<FlightResponseV3DTO> getBySagaId(@PathVariable String sagaId) {
         return sagaRepo.findById(sagaId)
                 .map(state -> ResponseEntity.ok(toV3Response(state)))

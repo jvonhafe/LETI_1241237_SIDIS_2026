@@ -38,7 +38,7 @@ public class SfoSagaReplyListener {
     public void onT3Reply(AircraftReservationReplyDTO reply) {
         String key = (reply.messageId() != null)
                 ? reply.messageId()
-                : reply.sagaId() + ":" + reply.commandType();
+                : reply.sagaId() + ":" + reply.step();
 
         if (processedRepo.existsById(key)) {
             return;

@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RabbitMQConfig {
 
-    // ===== Eventos de domínio / CQRS (já existente) =====
+    // ===== Eventos de dominio / CQRS =====
     public static final String FLIGHT_EXCHANGE = "flight.events.exchange";
 
     // ===== Saga SFO (T2 e T3) =====
@@ -22,11 +22,13 @@ public class RabbitMQConfig {
     public static final String T2_RELEASE_KEY = "sfo.t2.release";
     public static final String T2_REPLY_QUEUE = "sfo.t2.replies";
     public static final String T2_REPLY_KEY = "sfo.t2.reply";
+    public static final String T2_REPLY_DLQ = "sfo.t2.replies.dlq";
 
     public static final String T3_RESERVE_KEY = "sfo.t3.reserve";
     public static final String T3_RELEASE_KEY = "sfo.t3.release";
     public static final String T3_REPLY_QUEUE = "sfo.t3.replies";
     public static final String T3_REPLY_KEY = "sfo.t3.reply";
+    public static final String T3_REPLY_DLQ = "sfo.t3.replies.dlq";
 
     // --- CQRS ---
     @Bean
@@ -59,16 +61,24 @@ public class RabbitMQConfig {
     public Queue t2RepliesQueue() {
         return QueueBuilder.durable(T2_REPLY_QUEUE)
                 .withArgument("x-dead-letter-exchange", DLQ_EXCHANGE)
-                .withArgument("x-dead-letter-routing-key", "sfo.t2.replies.dlq")
+                .withArgument("x-dead-letter-routing-key", T2_REPLY_DLQ)
                 .build();
     }
 
     @Bean
     public Queue t3RepliesQueue() {
-        return QueueBuilder.durable(T3_REPLY_QUEUE)
-                .withArgument("x-dead-letter-exchange", DLQ_EXCHANGE)
-                .withArgument("x-dead-letter-routing-key", "sfo.t3.replies.dlq")
-                .build();
+        // Sem DLX para coincidir com a declaracao em aircraft-service
+        return QueueBuilder.durable(T3_REPLY_QUEUE).build();
+    }
+
+    @Bean
+    public Queue t2RepliesDlqQueue() {
+        return QueueBuilder.durable(T2_REPLY_DLQ).build();
+    }
+
+    @Bean
+    public Queue t3RepliesDlqQueue() {
+        return QueueBuilder.durable(T3_REPLY_DLQ).build();
     }
 
     @Bean
@@ -79,6 +89,16 @@ public class RabbitMQConfig {
     @Bean
     public Binding bindT3Replies(Queue t3RepliesQueue, TopicExchange sagaExchange) {
         return BindingBuilder.bind(t3RepliesQueue).to(sagaExchange).with(T3_REPLY_KEY);
+    }
+
+    @Bean
+    public Binding bindT2RepliesDlq(Queue t2RepliesDlqQueue, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(t2RepliesDlqQueue).to(deadLetterExchange).with(T2_REPLY_DLQ);
+    }
+
+    @Bean
+    public Binding bindT3RepliesDlq(Queue t3RepliesDlqQueue, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(t3RepliesDlqQueue).to(deadLetterExchange).with(T3_REPLY_DLQ);
     }
 
     // --- Conversor JSON + RabbitTemplate ---

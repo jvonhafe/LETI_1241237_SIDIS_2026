@@ -5,11 +5,13 @@ import java.time.Instant;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AircraftReservationReplyDTO(
-        String sagaId,
         String messageId,
-        String commandType,      // "T3_RESERVE" ou "T3_RELEASE"
-        boolean approved,
-        String reason,           // ex.: turnaround < 33 min ou manutencao marcada
+        String sagaId,
+        String commandMessageId,
+        String step,
+        String status,
+        String reasonCode,
+        String reasonMessage,
         String aircraftRegistration,
         Instant occurredAt
 ) {}

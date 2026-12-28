@@ -15,7 +15,7 @@ data:
   AIRPORT_ROUTES_GRPC_TARGET: "airport-routes-service:9090"
   AIRPORT_ROUTES_GRPC_TLS_ENABLED: "true"
   OTLP_ENDPOINT: "http://jaeger:4318/v1/traces"
-  SERVER_SSL_KEYSTORE: "file:/etc/aisafe/tls/keystore.p12"
+  SERVER_SSL_KEY_STORE: "file:/etc/aisafe/tls/keystore.p12"
   SERVER_SSL_CLIENT_AUTH: "need"
   AISAFE_TLS_TRUSTSTORE: "file:/etc/aisafe/tls/truststore.p12"
   AISAFE_SECURITY_MODE: "keycloak"
