@@ -39,7 +39,7 @@ jobs:
       - name: mvn verify (unit + Pact)
         working-directory: ${{ matrix.dir }}
         run: |
-          if [ -f ./mvnw ]; then chmod +x ./mvnw && ./mvnw -B clean verify; else mvn -B clean verify; fi
+          if [ -f ./mvnw ]; then chmod +x ./mvnw && ./mvnw -B clean verify -Dserver.ssl.enabled=false; else mvn -B clean verify -Dserver.ssl.enabled=false; fi
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
