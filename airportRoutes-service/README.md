@@ -142,7 +142,6 @@ Exchange `aisafe.saga.exchange` (*topic*). Exemplos com os campos que o `flight-
 
 ```json
 {"sagaId":"…","messageId":"…","originIata":"OPO","destinationIata":"LIS","scheduledDeparture":"2026-12-29T14:30:00Z","aircraftCategory":"CAT_II"}
-{"sagaId":"…","messageId":"…","originIata":"OPO","scheduledDeparture":"2026-12-29T14:30:00Z"}
 ```
 
 | Comando | Routing key | Obrigatório | Opcional |
