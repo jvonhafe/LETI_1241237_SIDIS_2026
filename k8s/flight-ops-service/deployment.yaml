@@ -28,7 +28,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: flight-ops-service
-          image: flight-ops-service:local
+          image: ghcr.io/jvonhafe/leti_1241237_sidis_2026/flight-ops-service:latest
           imagePullPolicy: IfNotPresent
           ports:
             - name: https

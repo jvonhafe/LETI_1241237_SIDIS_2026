@@ -20,3 +20,5 @@ data:
   AISAFE_TLS_TRUSTSTORE: "file:/etc/aisafe/tls/truststore.p12"
   AISAFE_SECURITY_MODE: "keycloak"
   AISAFE_AUTH_AUDIENCE: "aisafe-api"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://flight-ops-db:5432/flightops"
+  SPRING_DATASOURCE_DRIVER: "org.postgresql.Driver"
