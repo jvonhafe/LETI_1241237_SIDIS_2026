@@ -53,6 +53,9 @@ jobs:
       - name: mvn verify (unit + Pact)
         working-directory: ${{ matrix.dir }}
         run: |
+          if [ "${{ matrix.service }}" = "airport-routes-service" ]; then
+            unset AISAFE_TLS_TRUSTSTORE SERVER_SSL_KEYSTORE SERVER_SSL_KEY_STORE
+          fi
           if [ -f ./mvnw ]; then chmod +x ./mvnw && ./mvnw -B clean verify; else mvn -B clean verify; fi
       - name: Upload test reports
         if: always()
