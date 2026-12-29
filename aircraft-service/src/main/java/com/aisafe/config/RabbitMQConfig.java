@@ -20,7 +20,9 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue aircraftSyncQueue() {
-        return new AnonymousQueue();
+        AnonymousQueue q = new AnonymousQueue();
+        q.setLeaderLocator(null);
+        return q;
     }
 
     @Bean
@@ -51,7 +53,9 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue modelSyncQueue() {
-        return new AnonymousQueue();
+        AnonymousQueue q = new AnonymousQueue();
+        q.setLeaderLocator(null);
+        return q;
     }
 
     @Bean
@@ -67,7 +71,9 @@ public class RabbitMQConfig {
 
     @Bean
     public Queue maintenanceSyncQueue() {
-        return new AnonymousQueue();
+        AnonymousQueue q = new AnonymousQueue();
+        q.setLeaderLocator(null);
+        return q;
     }
 
     @Bean

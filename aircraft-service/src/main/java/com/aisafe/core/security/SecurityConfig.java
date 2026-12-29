@@ -48,7 +48,7 @@ public class SecurityConfig {
     @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri:}")
     private String jwkSetUri;
 
-    @Value("${spring.security.oauth2.resourceserver.jwt.audiences:aircraft-service}")
+    @Value("${spring.security.oauth2.resourceserver.jwt.audiences:aisafe-api}")
     private String expectedAudience;
 
     @Bean
