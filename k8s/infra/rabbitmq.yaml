@@ -1,0 +1,53 @@
+# RabbitMQ com TLS (AMQPS 5671). Certificado do secret rabbitmq-tls (CA privada do grupo).
+# verify_peer: se um cliente apresentar certificado, tem de ser assinado pela nossa CA (o certificado de cliente é opcional).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rabbitmq-config}
+data:
+  20-tls.conf: |
+    listeners.tcp = none
+    listeners.ssl.default = 5671
+    ssl_options.cacertfile = /etc/rabbitmq/tls/ca.crt
+    ssl_options.certfile = /etc/rabbitmq/tls/tls.crt
+    ssl_options.keyfile = /etc/rabbitmq/tls/tls.key
+    ssl_options.verify = verify_peer
+    ssl_options.fail_if_no_peer_cert = false
+    prometheus.return_per_object_metrics = true
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rabbitmq}
+spec:
+  selector: {app: rabbitmq}
+  ports:
+    - {name: amqps, port: 5671}
+    - {name: metrics, port: 15692}
+    - {name: ui, port: 15672}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: rabbitmq}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: rabbitmq}}
+  template:
+    metadata: {labels: {app: rabbitmq}}
+    spec:
+      enableServiceLinks: false
+      hostname: rabbitmq
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4.4.2-management-alpine
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: {secretKeyRef: {name: rabbitmq-secret, key: username}}
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: {secretKeyRef: {name: rabbitmq-secret, key: password}}
+          readinessProbe: {tcpSocket: {port: 5671}, periodSeconds: 3}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/rabbitmq/conf.d/20-tls.conf, subPath: 20-tls.conf}
+            - {name: tls, mountPath: /etc/rabbitmq/tls}
+      volumes:
+        - {name: config, configMap: {name: rabbitmq-config}}
+        - {name: tls, secret: {secretName: rabbitmq-tls}}

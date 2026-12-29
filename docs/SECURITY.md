@@ -1,140 +1,49 @@
-# AISafe — Segurança (SIDIS Assignment 1)
-
-Este documento descreve a parte de segurança do sistema distribuído AISafe: **autenticação (incluindo entre serviços), cifra em trânsito (TLS), controlo de acesso (RBAC) e audit logging**.
+# AISafe — Segurança (Assignment 3, grupo 3DB-G03)
 
 > Documento escrito com ajuda do Claude (Anthropic); o desenho foi revisto e testado por mim.
+> Substitui a versão do Assignment 1/2 (JWT HS256 emitido pelo `auth-service`, retirado — ver [ADR-001](adr/ADR-001-retire-auth-service-keycloak.md)).
 
-## 1. Arquitetura
+## 1. Visão geral
 
-```
-                        ┌────────────────────────┐
-   pessoa ── login ───▶ │ auth-service  :8084    │  único sítio com passwords (BCrypt)
-                        │ emite JWT (HS256)      │  emite tokens de serviço (5 min)
-                        └───────────┬────────────┘
-                 JWT de utilizador  │  JWT de serviço
-        ┌───────────────────────────┼───────────────────────────┐
-        ▼                           ▼                           ▼
- aircraft-service :8081   airportRoutes-service     flight-ops-service :8083
- (valida o JWT)           (valida o JWT)            (valida o JWT)
-        ▲                           ▲                           │
-        └───────── chamadas entre serviços (HTTPS + token SERVICE) ┘
-```
-
-- Todos os serviços falam **HTTPS** (TLS).
-- Só o `auth-service` conhece passwords. Os outros três **validam a assinatura do JWT** e leem a role; não guardam credenciais de utilizadores.
-- Cada serviço tem as suas próprias regras de acesso (`@PreAuthorize`) e o seu próprio ficheiro de audit log.
+| Camada | Mecanismo | Onde está |
+| :--- | :--- | :--- |
+| Identidade de utilizadores e serviços | **Keycloak** (realm `aisafe`), OAuth2/OIDC | `k8s/keycloak/aisafe-realm.json`, `k8s/keycloak/keycloak.yaml` |
+| Autenticação nos serviços | **OAuth2 Resource Server**: valida localmente assinatura (JWKS), `iss`, `aud=aisafe-api` e `exp` | `SecurityConfig` de cada serviço |
+| Autorização | **RBAC** com `@PreAuthorize` sobre `realm_access.roles` (`ADMIN`, `FLIGHT_PLANNER`, `MAINTENANCE_ENGINEER`, `AUDITOR`, `SERVICE`) | [SECURITY_MATRIX.md](SECURITY_MATRIX.md) |
+| Cifra em trânsito | **TLS** em todas as ligações; **mTLS** entre serviços (REST e gRPC); **AMQPS** (5671) no RabbitMQ | `k8s/pki/generate-pki.sh` |
+| PKI | **CA privada** (RSA 4096, assinatura **SHA-256**) e um certificado por serviço (SAN, `serverAuth`+`clientAuth`) | `k8s/pki/generate-pki.sh` |
+| Segredos | **Kubernetes Secrets** criados em tempo de deploy; nenhum segredo, chave ou certificado no Git | `k8s/pki/create-k8s-secrets.sh` |
+| Auditoria | Cada pedido autenticado é registado (ator, role, método, caminho, estado HTTP e resultado); o `sub` do utilizador fica nos eventos do Event Store e no estado da Saga | `AuditLoggingFilter`, `AircraftStoredEvent.principal` |
 
 ## 2. Autenticação
 
-| Quem | Como | Endpoint | Validade |
-|---|---|---|---|
-| Pessoa | username + password → JWT | `POST /api/auth/login` | 60 min |
-| Serviço | serviceId + secret → JWT de serviço (role `SERVICE`) | `POST /api/auth/service-token` | 5 min |
+**Utilizador → serviço (fronteira externa).** O cliente obtém um JWT no Keycloak (`/realms/aisafe/protocol/openid-connect/token`) e envia-o em `Authorization: Bearer`. O serviço valida o token localmente (sem chamar o Keycloak em cada pedido). Sem token ou com token inválido/expirado/com audience errada → `401`; role insuficiente → `403`.
 
-- **JWT HS256 standard** (biblioteca Nimbus). Claims: `iss`, `sub`, `iat`, `exp`, `role`, `type` (`user` ou `service`).
-- Passwords guardadas com **BCrypt**. Para username inexistente e password errada a resposta é idêntica (`Invalid credentials`) e gasta-se o mesmo tempo de BCrypt (anti-enumeração de utilizadores).
-- Cada serviço valida o token com `spring-boot-starter-oauth2-resource-server` e o segredo partilhado `AISAFE_JWT_SECRET`.
+**Serviço → serviço.** Cada serviço tem um *client* confidencial no Keycloak com *service account* e a role `SERVICE` (OAuth2 **Client Credentials**). O token é pedido ao Keycloak, guardado em cache e renovado 30 s antes de expirar (`ServiceTokenProvider`). As chamadas REST/gRPC vão por **mTLS** e levam esse token.
 
-### Autenticação entre serviços
-Quando o `flight-ops-service` chama o `aircraft-service`, ou um `airportRoutes` chama um peer:
-1. O serviço pede ao `auth-service` um token de serviço com o seu `serviceId` e `secret` (`ServiceTokenProvider`).
-2. O token fica em cache e é renovado 30 s antes de expirar.
-3. Um interceptor do `RestTemplate` junta `Authorization: Bearer <token>` a cada chamada.
-4. O serviço de destino só aceita a role `SERVICE` nos endpoints de **leitura** usados entre serviços.
+Os diagramas de sequência e a decisão *token do utilizador vs token de serviço* estão em [SECURITY_MATRIX.md](SECURITY_MATRIX.md), secções 4 e 5.
+
+**Porquê não propagar o token do utilizador nas chamadas internas?** As Sagas são assíncronas (RabbitMQ): o JWT do utilizador pode expirar antes de um *retry* ou de uma compensação; um serviço comprometido herdaria todos os privilégios do utilizador. Com Client Credentials o serviço só pode o que a role `SERVICE` permite. A responsabilização (*accountability*) mantém-se: o `sub` do utilizador original é registado no estado da Saga e nos eventos.
 
 ## 3. Autorização (RBAC)
 
-Roles: `ADMIN`, `BACKOFFICE`, `ATCC`, `MAINTENANCE_TECH`, `MAINTENANCE_SUPERVISOR`, `SERVICE`.
-A cadeia de segurança exige autenticação em tudo menos Swagger/OpenAPI; as permissões finas são `@PreAuthorize` nos controllers.
+A matriz completa (role × endpoint dos três serviços) está em [SECURITY_MATRIX.md](SECURITY_MATRIX.md). Princípios: menor privilégio; `AUDITOR` só leitura (incluindo histórico de eventos e consultas temporais); `SERVICE` apenas para endpoints internos e gRPC; o `auth-service` legado e as roles antigas do Assignment 2 foram removidos (mapeamento na secção 6 da matriz).
 
-| Serviço | Recurso | Quem pode |
-|---|---|---|
-| auth-service | `POST /api/auth/users` | `ADMIN` |
-| flight-ops-service | `/api/flights/**` (classe inteira) | `ADMIN`, `ATCC` |
-| airportRoutes-service | `/api/airports/**` | `ADMIN`, `ATCC`, `BACKOFFICE`, `SERVICE` (leitura) |
-| airportRoutes-service | criar/alterar aeroportos, estatísticas | `BACKOFFICE`, `ADMIN` |
-| airportRoutes-service | `/api/routes/**` | `ADMIN`, `ATCC` (alterar/desativar também `BACKOFFICE`) |
-| aircraft-service | `/api/aircraft/{id}/details` e `/specs` | roles de utilizador + `SERVICE` |
-| aircraft-service | criar templates de manutenção | `ADMIN`, `MAINTENANCE_TECH` |
+## 4. Cifra em trânsito e PKI
 
-Respostas: **401** sem token ou token inválido/expirado; **403** com token válido mas role sem permissão.
+- **CA privada** gerada por `k8s/pki/generate-pki.sh`, assinada com **`sha256WithRSAEncryption`** (o script aborta se algum certificado sair com outro algoritmo). Algoritmos fracos (MD5, SHA-1) não são aceites.
+- **Um certificado por serviço** com SAN (`<serviço>`, `<serviço>.<ns>.svc`, `*.svc.cluster.local`, `localhost`) e `extendedKeyUsage = serverAuth, clientAuth`.
+- **mTLS** nos serviços Java (`server.ssl.client-auth=need` no cluster) e no gRPC `flight-ops → airportRoutes`. As sondas do Kubernetes usam a porta de gestão (sem mTLS), que só expõe `health` e métricas.
+- **RabbitMQ** em AMQPS (5671); `ssl_options.verify = verify_peer`: se um cliente apresentar certificado, tem de ser assinado pela nossa CA.
+- Cada serviço usa **keystore** (`keystore.p12`, alias `aisafe`) e **truststore** (`truststore.p12`) montados em `/etc/aisafe/tls` a partir do Secret `<serviço>-tls`.
 
-## 4. Dados em trânsito (TLS)
+## 5. Gestão de segredos
 
-- Cada serviço corre com `server.ssl.*` ativo, com keystore PKCS12 (`aisafe-keystore.p12`). HTTP simples é recusado.
-- Chamadas entre serviços e ao `auth-service` usam `https://`. O cliente (`RestTemplate`) confia nos certificados através de uma **truststore** própria (`aisafe-truststore.p12`), em vez de desligar a validação.
-- Em desenvolvimento o certificado é **auto-assinado** (SAN `localhost` e `127.0.0.1`).
-- As chaves **não estão no Git** (`certs/` e `*.p12` estão no `.gitignore`). Gerar com:
+Criados por `k8s/pki/create-k8s-secrets.sh` a partir de valores aleatórios (`certs/secrets.env`, ignorado pelo Git): passwords das bases de dados, do RabbitMQ, dos utilizadores de teste e os `client_secret` dos serviços. O realm exportado usa *placeholders* `${AISAFE_*}` que o Keycloak substitui com as variáveis do Secret `keycloak-realm-env`. O repositório não contém `.p12`, `.pem`, `.key` nem passwords (o CI verifica a coleção Postman).
 
-```powershell
-.\scripts\generate-certs.ps1
-```
-O script cria o certificado e copia o keystore e a truststore para `src/main/resources` de cada serviço. A password por omissão (`changeit-dev`) é só para desenvolvimento e pode ser mudada com `AISAFE_KEYSTORE_PASSWORD`.
+## 6. Limitações conhecidas (e porquê)
 
-> Os testes de integração carregam o contexto Spring completo, por isso também precisam das chaves: correr o script **antes** de `mvn test` numa máquina nova.
-
-## 5. Audit logging
-
-Logger `AUDIT`, uma linha `chave=valor` por evento:
-
-```
-2026-10-31T15:17:26.694Z service=aircraft-service action=HTTP actor=tech role=ROLE_MAINTENANCE_TECH method=GET path=/api/aircraft-models status=403 outcome=DENIED ip=0:0:0:0:0:0:0:1 durationMs=17
-```
-
-- Cada serviço tem um `AuditLoggingFilter` **dentro da cadeia de segurança, antes da validação do token**, por isso regista também os pedidos recusados (401/403).
-- `outcome`: `SUCCESS` (2xx/3xx), `DENIED` (401/403), `REJECTED` (outros 4xx), `ERROR` (5xx ou exceção).
-- O `auth-service` regista ainda eventos de negócio: `LOGIN`, `SERVICE_TOKEN`, `USER_CREATE`.
-- **Nunca** se registam tokens, passwords, cabeçalhos, corpos nem *query strings*. Valores controlados pelo cliente são sanitizados (sem quebras de linha nem aspas) contra *log injection*.
-- Saída: consola e ficheiro próprio com rotação (10 MB / dia, 30 dias): `logs/audit-<serviço>.log`, relativo à pasta de onde o serviço é arrancado. A pasta `logs/` está no `.gitignore`.
-
-## 6. Segredos e configuração
-
-| Variável | Para quê |
-|---|---|
-| `AISAFE_JWT_SECRET` | segredo HS256 (≥ 32 bytes), igual em todos os serviços |
-| `AISAFE_SVC_AIRCRAFT_SECRET`, `AISAFE_SVC_AIRPORTS_SECRET`, `AISAFE_SVC_FLIGHTS_SECRET` | segredo de cada conta de serviço |
-| `AISAFE_ADMIN_PASSWORD`, `AISAFE_DEFAULT_PASSWORD` | passwords iniciais dos utilizadores (auth-service) |
-| `AISAFE_KEYSTORE_PASSWORD` | password do keystore/truststore |
-
-Os valores por omissão do `application.properties` existem **só para desenvolvimento local**. Em produção vêm de variáveis de ambiente ou de um gestor de segredos.
-
-## 7. Como correr e testar
-
-1. `.\scripts\generate-certs.ps1` (uma vez).
-2. Arrancar por esta ordem: `auth-service` (8084), `aircraft-service` (8081), `flight-ops-service` (8083) e `airportRoutes-service`.
-3. Utilizadores de desenvolvimento: `admin` (`Admin#2026`) e `backoffice`, `atcc_user`, `tech`, `supervisor` (`Change#Me2026`).
-4. Exemplo (PowerShell; o certificado é auto-assinado, por isso `curl.exe -k` ou aceitar o certificado):
-
-```powershell
-$r = Invoke-RestMethod -Method Post -Uri https://localhost:8084/api/auth/login -ContentType "application/json" -Body '{"username":"atcc_user","password":"Change#Me2026"}'
-$t = $r.token
-Invoke-RestMethod -Uri https://localhost:8081/api/aircraft-models -Headers @{Authorization="Bearer $t"}
-```
-5. Swagger de cada serviço (`https://localhost:<porta>/swagger-ui.html`) tem o botão **Authorize**: cola o token (sem a palavra `Bearer`).
-6. Coleção do Postman: `docs/aisafe-security.postman_collection.json`.
-7. Testes automáticos: `mvn test` em cada serviço (RBAC com a cadeia de segurança real, filtro de auditoria, token JWT).
-
-Resultados esperados: sem token → 401; role errada → 403; role certa → 200; `http://` em vez de `https://` → recusado.
-
-## 8. Decisões e consistência
-
-- **Um emissor, vários validadores:** só o `auth-service` emite tokens; os outros validam offline, sem chamadas ao auth em cada pedido (disponibilidade e latência).
-- **Tokens de serviço curtos (5 min) e só de leitura** limitam o estrago se um segredo vazar.
-- **Segurança no serviço de destino:** cada serviço decide o acesso aos seus dados; não se confia no que o chamador diz ser.
-- A segurança não altera os contratos de dados dos colegas: só adiciona cabeçalho `Authorization`, respostas 401/403 e `https://`.
-
-## 9. Limitações conhecidas
-
-- Segredo HS256 partilhado entre serviços (alternativa: RS256 com chave pública/JWKS).
-- Sem revogação de tokens antes do `exp` (TTL curtos mitigam) e sem *rate limiting* no login.
-- Certificado auto-assinado em desenvolvimento; em produção usar uma CA e, idealmente, mTLS entre serviços.
-- Bases de dados H2 em memória; consola H2 desativada.
-
-## 10. Problemas comuns
-
-| Sintoma | Causa |
-|---|---|
-| 401 em tudo, "malformed token" | `auth-service` não está a correr ou `$t` vazio |
-| `Bad authority` ao arrancar | espaços no fim de `aisafe.auth.url` |
-| 400 "requires TLS" | pedido `http://` a um serviço HTTPS |
-| Testes falham a carregar o contexto | faltam as chaves: correr `scripts/generate-certs.ps1` |
+- Keycloak corre em modo `start-dev` com base de dados interna: suficiente para a demonstração; em produção usaria `start` com PostgreSQL e réplicas.
+- O certificado de cliente no RabbitMQ é opcional (`fail_if_no_peer_cert=false`): a autenticação do cliente é feita por utilizador/password dedicado.
+- Os Secrets do Kubernetes estão codificados em base64, não cifrados em repouso; em produção usaria cifragem do etcd ou um gestor externo (Vault/Sealed Secrets).
+- Rotação: os certificados têm validade de 365 dias; a rotação faz-se voltando a correr o script e fazendo `rollout restart`.

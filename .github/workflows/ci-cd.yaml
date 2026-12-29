@@ -36,10 +36,24 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: maven
+      # Os .p12 não estão no Git: o runner gera a PKI do projeto (também prova que o script funciona do zero)
+      # e aponta os serviços para ela. Os testes do Spring carregam o keystore mesmo com server.ssl.enabled=false
+      # (SSL bundles / métricas SSL), por isso o ficheiro tem de existir.
+      - name: Gerar certificados de teste (só no runner)
+        run: |
+          bash k8s/pki/generate-pki.sh aisafe
+          . certs/passwords.env
+          {
+            echo "AISAFE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "AISAFE_TLS_TRUSTSTORE=file:$GITHUB_WORKSPACE/certs/truststore.p12"
+            echo "SERVER_SSL_KEYSTORE=file:$GITHUB_WORKSPACE/certs/${{ matrix.service }}.p12"
+            echo "SERVER_SSL_KEY_STORE=file:$GITHUB_WORKSPACE/certs/${{ matrix.service }}.p12"
+            echo "AISAFE_SVC_FLIGHTS_SECRET=ci-dummy-not-a-secret"
+          } >> "$GITHUB_ENV"
       - name: mvn verify (unit + Pact)
         working-directory: ${{ matrix.dir }}
         run: |
-          if [ -f ./mvnw ]; then chmod +x ./mvnw && ./mvnw -B clean verify -Dserver.ssl.enabled=false; else mvn -B clean verify -Dserver.ssl.enabled=false; fi
+          if [ -f ./mvnw ]; then chmod +x ./mvnw && ./mvnw -B clean verify; else mvn -B clean verify; fi
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4

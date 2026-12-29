@@ -1,15 +1,15 @@
+# Keycloak (realm aisafe importado do ConfigMap keycloak-realm). Os ${AISAFE_*} do realm são substituídos pelas
+# variáveis do Secret keycloak-realm-env (criado por k8s/pki/create-k8s-secrets.sh) - nenhuma password está no Git.
+# KC_HOSTNAME fixo: o claim "iss" dos tokens é sempre https://keycloak:8443/realms/aisafe (mesmo via port-forward).
 apiVersion: v1
 kind: Service
 metadata:
   name: keycloak
   namespace: aisafe
 spec:
-  selector:
-    app: keycloak
+  selector: {app: keycloak}
   ports:
-    - name: https
-      port: 8443
-      targetPort: 8443
+    - {name: https, port: 8443, targetPort: 8443}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -19,51 +19,40 @@ metadata:
 spec:
   replicas: 1
   selector:
-    matchLabels:
-      app: keycloak
+    matchLabels: {app: keycloak}
   template:
     metadata:
-      labels:
-        app: keycloak
+      labels: {app: keycloak}
     spec:
+      enableServiceLinks: false
       containers:
         - name: keycloak
-          image: quay.io/keycloak/keycloak:26.0
+          image: quay.io/keycloak/keycloak:26.8.4
           args:
-            - "start-dev"
-            - "--import-realm"
-            - "--https-certificate-file=/etc/x509/https/tls.crt"
-            - "--https-certificate-key-file=/etc/x509/https/tls.key"
+            - start-dev
+            - --import-realm
+            - --https-certificate-file=/etc/x509/https/tls.crt
+            - --https-certificate-key-file=/etc/x509/https/tls.key
+          envFrom:
+            - secretRef: {name: keycloak-realm-env}
           env:
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: keycloak-admin
-                  key: username
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: keycloak-admin
-                  key: password
-            - name: KC_HOSTNAME_STRICT
-              value: "false"
-            - name: KC_HTTP_ENABLED
-              value: "false"
-            - name: KC_HTTPS_PORT
-              value: "8443"
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+            - {name: KC_HOSTNAME, value: "https://keycloak:8443"}
+            - {name: KC_HTTP_ENABLED, value: "false"}
+            - {name: KC_HTTPS_PORT, value: "8443"}
+            - {name: JAVA_OPTS_KC_HEAP, value: "-Xms128m -Xmx384m"}
           ports:
             - containerPort: 8443
+          readinessProbe: {tcpSocket: {port: 8443}, periodSeconds: 5, failureThreshold: 60}
+          resources: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 896Mi}}
           volumeMounts:
-            - name: keycloak-tls
-              mountPath: /etc/x509/https
-              readOnly: true
-            - name: realm-config
-              mountPath: /opt/keycloak/data/import
-              readOnly: true
+            - {name: keycloak-tls, mountPath: /etc/x509/https, readOnly: true}
+            - {name: realm-config, mountPath: /opt/keycloak/data/import, readOnly: true}
       volumes:
         - name: keycloak-tls
-          secret:
-            secretName: keycloak-tls
+          secret: {secretName: keycloak-tls}
         - name: realm-config
-          configMap:
-            name: keycloak-realm
+          configMap: {name: keycloak-realm}
