@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RbacSecurityTest {
 
     private static final String URL = "/api/flights";
-    private static final String ALLOWED_ROLE = "ATCC";
+    private static final String ALLOWED_ROLE = "FLIGHT_PLANNER";
     private static final String DENIED_ROLE = "MAINTENANCE_TECH";
 
     @Autowired

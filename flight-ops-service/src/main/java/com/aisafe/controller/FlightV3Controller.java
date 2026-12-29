@@ -28,7 +28,7 @@ public class FlightV3Controller {
 
     /** Inicia a Saga SFO (T1 local -> T2 -> T3 -> T4) */
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'SERVICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'SERVICE')")
     public ResponseEntity<FlightResponseV3DTO> scheduleFlight(
             @RequestBody ScheduleFlightRequestDTO req,
             Authentication auth) {
@@ -48,7 +48,7 @@ public class FlightV3Controller {
 
     /** Lista todas as execucoes da Saga SFO no formato v3 (A3) */
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'SERVICE', 'AUDITOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'SERVICE', 'AUDITOR')")
     public ResponseEntity<List<FlightResponseV3DTO>> listAll() {
         List<FlightResponseV3DTO> result = sagaRepo.findAll().stream()
                 .map(this::toV3Response)
@@ -58,7 +58,7 @@ public class FlightV3Controller {
 
     /** Consulta o estado de uma Saga SFO pelo sagaId */
     @GetMapping("/{sagaId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'SERVICE', 'AUDITOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'SERVICE', 'AUDITOR')")
     public ResponseEntity<FlightResponseV3DTO> getBySagaId(@PathVariable String sagaId) {
         return sagaRepo.findById(sagaId)
                 .map(state -> ResponseEntity.ok(toV3Response(state)))

@@ -12,7 +12,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/flights")
-@PreAuthorize("hasAnyRole('ADMIN', 'ATCC', 'SERVICE')")
+@PreAuthorize("hasAnyRole('ADMIN', 'FLIGHT_PLANNER', 'SERVICE')")
 public class ScheduledFlightController {
 
     private static final String SUNSET_DATE = "Wed, 30 Jun 2027 23:59:59 GMT";

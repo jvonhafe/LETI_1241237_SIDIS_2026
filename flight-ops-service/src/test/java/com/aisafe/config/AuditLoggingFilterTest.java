@@ -1,6 +1,5 @@
 package com.aisafe.config;
 
-
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -19,14 +18,14 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuditLoggingFilterTest {
 
-    private static final String SERVICE = "aircraft-service";
+    private static final String SERVICE = "flight-ops-service";
 
     private Logger auditLogger;
     private ListAppender<ILoggingEvent> appender;
@@ -68,7 +67,7 @@ class AuditLoggingFilterTest {
 
     @Test
     void pedidoSemTokenFicaRegistadoComoDeniedAnonimo() throws Exception {
-        String line = run("/api/aircraft-models", 401, null);
+        String line = run("/api/v3/flights", 401, null);
         assertTrue(line.contains("actor=anonymous"));
         assertTrue(line.contains("status=401"));
         assertTrue(line.contains("outcome=DENIED"));
@@ -76,7 +75,7 @@ class AuditLoggingFilterTest {
 
     @Test
     void acessoProibidoFicaRegistadoComoDeniedComUtilizadorERole() throws Exception {
-        String line = run("/api/aircraft-models", 403, user("tech", "ROLE_MAINTENANCE_TECH"));
+        String line = run("/api/v3/flights", 403, user("tech", "ROLE_MAINTENANCE_TECH"));
         assertTrue(line.contains("actor=tech"));
         assertTrue(line.contains("role=ROLE_MAINTENANCE_TECH"));
         assertTrue(line.contains("outcome=DENIED"));
@@ -84,14 +83,14 @@ class AuditLoggingFilterTest {
 
     @Test
     void pedidoComSucessoFicaRegistadoComoSuccess() throws Exception {
-        String line = run("/api/aircraft-models", 200, user("atcc_user", "ROLE_ATCC"));
+        String line = run("/api/v3/flights", 200, user("planner_user", "ROLE_FLIGHT_PLANNER"));
         assertTrue(line.contains("service=" + SERVICE));
         assertTrue(line.contains("outcome=SUCCESS"));
     }
 
     @Test
     void erroDoServidorFicaRegistadoComoError() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/aircraft-models");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v3/flights");
         FilterChain chain = (rq, rs) -> { throw new IllegalStateException("falha"); };
         assertThrows(IllegalStateException.class,
                 () -> new AuditLoggingFilter(SERVICE).doFilter(request, new MockHttpServletResponse(), chain));
@@ -102,7 +101,7 @@ class AuditLoggingFilterTest {
 
     @Test
     void nuncaRegistaOTokenNemOCabecalhoAuthorization() throws Exception {
-        String line = run("/api/aircraft-models", 200, user("atcc_user", "ROLE_ATCC"));
+        String line = run("/api/v3/flights", 200, user("planner_user", "ROLE_FLIGHT_PLANNER"));
         assertFalse(line.contains("eyJ"));
         assertFalse(line.contains("Bearer"));
         assertFalse(line.contains("assinatura"));
