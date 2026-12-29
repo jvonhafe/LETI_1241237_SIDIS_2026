@@ -27,7 +27,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: aircraft-service
-          image: ghcr.io/<ORG>/aircraft-service:latest
+          image: ghcr.io/jvonhafe/leti_1241237_sidis_2026/aircraft-service:latest
           imagePullPolicy: IfNotPresent
           ports:
             - name: https

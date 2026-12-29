@@ -28,7 +28,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: airport-routes
-          image: ghcr.io/<ORG>/airport-routes-service:latest
+          image: ghcr.io/jvonhafe/leti_1241237_sidis_2026/airport-routes-service:latest
           imagePullPolicy: IfNotPresent
           ports:
             - name: https
