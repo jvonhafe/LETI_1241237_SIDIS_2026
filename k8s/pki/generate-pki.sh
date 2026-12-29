@@ -4,6 +4,7 @@
 # e (opcional) cria os Secrets Kubernetes. Nada disto vai para o Git (certs/ está no .gitignore).
 # Uso (Git Bash / Linux):  ./k8s/pki/generate-pki.sh [namespace]     ->  só gera ficheiros em ./certs
 #                          APPLY=1 ./k8s/pki/generate-pki.sh aisafe  ->  gera e faz kubectl apply dos Secrets
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*"
 set -euo pipefail
 NS="${1:-aisafe}"
 OUT="${OUT:-certs}"

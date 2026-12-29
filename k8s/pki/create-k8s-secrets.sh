@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Cria TODOS os Secrets/ConfigMaps de que o AISafe precisa no cluster (nada disto vai para o Git).
 # Uso (Git Bash/Linux, na raiz do repo, com kubectl apontado para o cluster):  bash k8s/pki/create-k8s-secrets.sh [namespace]
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*"
 set -euo pipefail
 NS="${1:-aisafe}"
 cd "$(dirname "$0")/../.."

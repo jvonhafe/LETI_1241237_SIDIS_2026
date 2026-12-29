@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy do zero do AISafe num cluster Kubernetes (kubectl já apontado para o cluster).
 # Uso (Git Bash/Linux, na raiz do repo):  bash scripts/deploy.sh [namespace]
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*"
 set -euo pipefail
 NS="${1:-aisafe}"
 cd "$(dirname "$0")/.."
